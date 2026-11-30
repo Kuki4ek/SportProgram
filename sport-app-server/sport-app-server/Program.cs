@@ -29,6 +29,7 @@ namespace sport_app_server
     public record SurveyRequest(List<int>? RecommendedTagsId, List<int>? ExcludedTagsId, int? Weight, int? Height, string? Goal);
     public record GoalRequst(string Goal);
     public record TagsRequst(List<int>? TagsId);
+    public record ExerciseRequest(string Name, string Description, string Animation, float Calories, int Reward);
     public class Program
     {
         
@@ -1155,6 +1156,39 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
                 return Results.Ok();
             }).RequireAuthorization();
+            app.MapPost("/api/exercises", async ([FromBody] ExerciseRequest request, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+                CheckResult urlCheck = Tools.CheckHttpUrl(request.Animation);
+
+                if (string.IsNullOrEmpty(request.Name))
+                    errors["Name"] = new[] { "Имя упражнения обязательно" };
+                else if (request.Name.Length > 255)
+                    errors["Name"] = new[] { "Имя упражнения должно быть меньше 255 символов" };
+                if (urlCheck.error)
+                    errors["Animation"] = new[] { urlCheck.errorMessage };
+                else if (request.Animation.Length > 255)
+                    errors["Animation"] = new[] { "Ссылка на анимацию должна быть меньше 255 символов" };
+                if (request.Calories <= 0)
+                    errors["Calories"] = new[] { "Калории должны быть больше 0" };
+                if (request.Reward <= 0)
+                    errors["Reward"] = new[] { "Награда должна быть не менее 0" };
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                Exercise newExercise = new Exercise();
+                newExercise.Name = request.Name;
+                newExercise.Description = request.Description;
+                newExercise.Animation = request.Animation;
+                newExercise.DefaultCalories = request.Calories;
+                newExercise.Reward = request.Reward;
+
+                await db.Exercises.AddAsync(newExercise);
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            });
             app.Run();
         }
         
