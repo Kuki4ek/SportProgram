@@ -1190,6 +1190,41 @@ namespace sport_app_server
             {
                 return await db.Exercises.Where(e => e.Id == id).Select(e => new { e.Id, e.Name, e.Description, e.Animation, e.DefaultCalories, e.Reward }).ToListAsync();
             });
+            app.MapPut("/api/exercises/{id:int}", async (int id, [FromBody] ExerciseRequest request, sportappContext db) =>
+            {
+                Exercise? exercise = await db.Exercises.Where(e => e.Id == id).FirstOrDefaultAsync();
+                if (exercise == null)
+                    return Results.NotFound();
+
+                var errors = new Dictionary<string, string[]>();
+                CheckResult urlCheck = Tools.CheckHttpUrl(request.Animation);
+
+                if (string.IsNullOrEmpty(request.Name))
+                    errors["Name"] = new[] { "Имя упражнения обязательно" };
+                else if (request.Name.Length > 255)
+                    errors["Name"] = new[] { "Имя упражнения должно быть меньше 255 символов" };
+                if (urlCheck.error)
+                    errors["Animation"] = new[] { urlCheck.errorMessage };
+                else if (request.Animation.Length > 255)
+                    errors["Animation"] = new[] { "Ссылка на анимацию должна быть меньше 255 символов" };
+                if (request.DefaultCalories <= 0)
+                    errors["DefaultCalories"] = new[] { "Калории должны быть больше 0" };
+                if (request.Reward <= 0)
+                    errors["Reward"] = new[] { "Награда должна быть не менее 0" };
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                exercise.Name = request.Name;
+                exercise.Description = request.Description;
+                exercise.Animation = request.Animation;
+                exercise.DefaultCalories = request.DefaultCalories;
+                exercise.Reward = request.Reward;
+
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            });
             app.Run();
         }
         
