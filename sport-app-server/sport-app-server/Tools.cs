@@ -203,6 +203,22 @@ namespace sport_app_server
             }
             return checkResult;
         }
+        public static CheckResult CheckHttpUrl(string url)
+        {
+            CheckResult checkResult = new CheckResult();
+            if (string.IsNullOrWhiteSpace(url))
+            {
+                checkResult.error = true;
+                checkResult.errorMessage = "Ссылка обязательна";
+                return checkResult;
+            }
+            if ((!Uri.TryCreate(url, UriKind.Absolute, out Uri? result) || (result.Scheme != Uri.UriSchemeHttp && result.Scheme != Uri.UriSchemeHttps)))
+            {
+                checkResult.error = true;
+                checkResult.errorMessage = "Ссылка не корректна";
+            }
+            return checkResult;
+        }
         public static string GenerateCode(int digits = 6)
         {
             return RandomNumberGenerator.GetInt32((int)Math.Pow(10,(digits - 1)), (int)Math.Pow(10, digits)).ToString();
