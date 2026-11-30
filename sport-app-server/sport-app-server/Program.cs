@@ -1185,11 +1185,11 @@ namespace sport_app_server
             app.MapGet("/api/exercises", async (sportappContext db) =>
             {
                 return await db.Exercises.Select(e => new { e.Id, e.Name, e.Description, e.Animation, e.DefaultCalories, e.Reward }).ToListAsync();
-            });
+            }).RequireAuthorization();
             app.MapGet("/api/exercises/{id:int}", async (int id, sportappContext db) =>
             {
                 return await db.Exercises.Where(e => e.Id == id).Select(e => new { e.Id, e.Name, e.Description, e.Animation, e.DefaultCalories, e.Reward }).ToListAsync();
-            });
+            }).RequireAuthorization();
             app.MapPut("/api/exercises/{id:int}", async (int id, [FromBody] ExerciseRequest request, sportappContext db) =>
             {
                 Exercise? exercise = await db.Exercises.Where(e => e.Id == id).FirstOrDefaultAsync();
