@@ -1225,6 +1225,16 @@ namespace sport_app_server
 
                 return Results.Ok();
             });
+            app.MapDelete("/api/exercises/{id:int}", async (int id, sportappContext db) =>
+            {
+                Exercise? exercise = await db.Exercises.Where(e => e.Id == id).FirstOrDefaultAsync();
+                if (exercise == null)
+                    return Results.NotFound();
+                db.Exercises.Remove(exercise);
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            });
             app.Run();
         }
         
