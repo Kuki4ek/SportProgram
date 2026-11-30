@@ -1189,7 +1189,10 @@ namespace sport_app_server
 
                 return Results.Ok();
             }).RequireAuthorization(p => p.RequireRole("ADMIN"));
-            
+            app.MapGet("/api/exercises", async (sportappContext db) =>
+            {
+                return await db.Exercises.Select(e => new { e.Id, e.Name, e.Description, e.Animation, e.DefaultCalories, e.Reward }).ToListAsync();
+            });
             app.Run();
         }
         
