@@ -1231,7 +1231,7 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
 
                 return Results.Ok();
-            });
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
             app.MapDelete("/api/exercises/{id:int}", async (int id, sportappContext db) =>
             {
                 Exercise? exercise = await db.Exercises.Where(e => e.Id == id).FirstOrDefaultAsync();
@@ -1241,7 +1241,8 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
 
                 return Results.Ok();
-            });
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+
             app.Run();
         }
         
