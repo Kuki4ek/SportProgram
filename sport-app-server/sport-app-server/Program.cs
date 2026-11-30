@@ -1188,7 +1188,8 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
 
                 return Results.Ok();
-            });
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            
             app.Run();
         }
         
