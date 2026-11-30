@@ -29,7 +29,7 @@ namespace sport_app_server
     public record SurveyRequest(List<int>? RecommendedTagsId, List<int>? ExcludedTagsId, int? Weight, int? Height, string? Goal);
     public record GoalRequst(string Goal);
     public record TagsRequst(List<int>? TagsId);
-    public record ExerciseRequest(string Name, string Description, string Animation, float Calories, int Reward);
+    public record ExerciseRequest(string Name, string Description, string Animation, float DefaultCalories, int Reward);
     public class Program
     {
         
@@ -1162,8 +1162,8 @@ namespace sport_app_server
                     errors["Animation"] = new[] { urlCheck.errorMessage };
                 else if (request.Animation.Length > 255)
                     errors["Animation"] = new[] { "Ссылка на анимацию должна быть меньше 255 символов" };
-                if (request.Calories <= 0)
-                    errors["Calories"] = new[] { "Калории должны быть больше 0" };
+                if (request.DefaultCalories <= 0)
+                    errors["DefaultCalories"] = new[] { "Калории должны быть больше 0" };
                 if (request.Reward <= 0)
                     errors["Reward"] = new[] { "Награда должна быть не менее 0" };
 
@@ -1174,7 +1174,7 @@ namespace sport_app_server
                 newExercise.Name = request.Name;
                 newExercise.Description = request.Description;
                 newExercise.Animation = request.Animation;
-                newExercise.DefaultCalories = request.Calories;
+                newExercise.DefaultCalories = request.DefaultCalories;
                 newExercise.Reward = request.Reward;
 
                 await db.Exercises.AddAsync(newExercise);
