@@ -1242,7 +1242,11 @@ namespace sport_app_server
 
                 return Results.Ok();
             }).RequireAuthorization(p => p.RequireRole("ADMIN"));
-
+            app.MapGet("/api/tasks", async (sportappContext db) =>
+            {
+                return await db.Tasks.Select(t => new { t.Id, t.Name, t.Description, t.EstimatedDurationMinutes, t.CoverImage}).ToListAsync();
+            }).RequireAuthorization();
+            
             app.Run();
         }
         
