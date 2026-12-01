@@ -31,6 +31,7 @@ namespace sport_app_server
     public record TagsRequst(List<int>? TagsId);
     public record ExerciseRequest(string Name, string Description, string Animation, float DefaultCalories, int Reward);
     public record TaskRequest(string Name, string Description, int EstimatedDurationMinutes, string CoverImage);
+    public record ExerciseInTaskRequest(int ExerciseId, int Repeats);
     public class Program
     {
         
@@ -1314,6 +1315,39 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
                 return Results.Ok();
             }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapPut("/api/tasks/{taskId:Guid}/exercises", async (Guid taskId, [FromBody] List<ExerciseInTaskRequest> exercisesInTask, sportappContext db) =>
+            {
+                Models.Task? task = await db.Tasks.Where(t => t.Id == taskId).FirstOrDefaultAsync();
+                var errors = new Dictionary<string, string[]>();
+                if (task == null)
+                    return Results.NotFound();
+                foreach (ExerciseInTaskRequest ex in exercisesInTask)
+                {
+                    Exercise? exercise = db.Exercises.Where(e => e.Id == ex.ExerciseId).FirstOrDefault();
+                    if (exercise == null)
+                        errors["ExerciseId"] = new[] { $"Упражнения с номером {ex.ExerciseId} не существует" };
+                    if (ex.Repeats <= 0)
+                        errors["Repeats"] = new[] { $"Значения количества повторов должны быть больше 0" };
+                }
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                await db.ExerciseInTasks.Where(e => e.TaskId == task.Id).ExecuteDeleteAsync();
+
+                for (int i = 0; i < exercisesInTask.Count; i++)
+                {
+                    ExerciseInTask newRecord = new ExerciseInTask();
+                    newRecord.TaskId = task.Id;
+                    newRecord.ExerciseId = exercisesInTask[i].ExerciseId;
+                    newRecord.Repeats = exercisesInTask[i].Repeats;
+                    newRecord.OrderIndex = i + 1;
+                    db.ExerciseInTasks.Add(newRecord);
+                }
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            });//.RequireAuthorization(p => p.RequireRole("ADMIN"));
             app.Run();
         }
         
