@@ -1355,6 +1355,14 @@ namespace sport_app_server
 
                 return Results.Ok();
             }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapGet("/api/tasks/{taskId:Guid}/exercises", async (Guid taskId, sportappContext db) =>
+            {
+                return await db.ExerciseInTasks
+                               .Where(eit => eit.TaskId == taskId)
+                               .OrderBy(eit => eit.OrderIndex)
+                               .Select(eit => new {eit.ExerciseId, eit.Repeats})
+                               .ToListAsync();
+            }).RequireAuthorization();
             app.Run();
         }
         
