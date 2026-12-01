@@ -30,6 +30,7 @@ namespace sport_app_server
     public record GoalRequst(string Goal);
     public record TagsRequst(List<int>? TagsId);
     public record ExerciseRequest(string Name, string Description, string Animation, float DefaultCalories, int Reward);
+    public record TaskRequest(string Name, string Description, int EstimatedDurationMinutes, string CoverImage);
     public class Program
     {
         
@@ -1243,7 +1244,37 @@ namespace sport_app_server
             {
                 return await db.Tasks.Where(t => t.Id == id).Select(t => new { t.Id, t.Name, t.Description, t.EstimatedDurationMinutes, t.CoverImage }).ToListAsync();
             }).RequireAuthorization();
-            
+            app.MapPost("/api/tasks", async ([FromBody] TaskRequest request, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+                CheckResult urlCheck = Tools.CheckHttpUrl(request.CoverImage);
+
+                if (string.IsNullOrEmpty(request.Name))
+                    errors["Name"] = new[] { "Имя упражнения обязательно" };
+                else if (request.Name.Length > 255)
+                    errors["Name"] = new[] { "Имя упражнения должно быть меньше 255 символов" };
+                if (urlCheck.error)
+                    errors["CoverImage"] = new[] { urlCheck.errorMessage };
+                else if (request.CoverImage.Length > 255)
+                    errors["CoverImage"] = new[] { "Ссылка на анимацию должна быть меньше 255 символов" };
+                if (request.EstimatedDurationMinutes <= 0)
+                    errors["EstimatedDurationMinutes"] = new[] { "Примерное время должно быть больше 0" };
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                sport_app_server.Models.Task newTask = new sport_app_server.Models.Task();
+                newTask.Name = request.Name;
+                newTask.Description = request.Description;
+                newTask.CoverImage = request.CoverImage;
+                newTask.EstimatedDurationMinutes = request.EstimatedDurationMinutes;
+
+                await db.Tasks.AddAsync(newTask);
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+
             app.Run();
         }
         
