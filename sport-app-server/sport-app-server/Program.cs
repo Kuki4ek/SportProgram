@@ -1274,6 +1274,27 @@ namespace sport_app_server
 
                 return Results.Ok();
             }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapPut("/api/tasks/{id:Guid}", async (Guid id, [FromBody] TaskRequest request, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+                CheckResult urlCheck = Tools.CheckHttpUrl(request.CoverImage);
+                Models.Task? task = await db.Tasks.FirstOrDefaultAsync(t => t.Id == id);
+                if (task == null)
+                    return Results.NotFound();
+
+                if (string.IsNullOrEmpty(request.Name))
+                    errors["Name"] = new[] { "Имя упражнения обязательно" };
+                else if (request.Name.Length > 255)
+                    errors["Name"] = new[] { "Имя упражнения должно быть меньше 255 символов" };
+                if (urlCheck.error)
+                    errors["CoverImage"] = new[] { urlCheck.errorMessage };
+                else if (request.CoverImage.Length > 255)
+                    errors["CoverImage"] = new[] { "Ссылка на анимацию должна быть меньше 255 символов" };
+                if (request.EstimatedDurationMinutes <= 0)
+                    errors["EstimatedDurationMinutes"] = new[] { "Примерное время должно быть больше 0" };
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
 
             app.Run();
         }
