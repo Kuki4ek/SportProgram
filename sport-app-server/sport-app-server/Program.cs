@@ -1296,6 +1296,24 @@ namespace sport_app_server
                 if (errors.Count > 0)
                     return Results.ValidationProblem(errors);
 
+                task.Name = request.Name;
+                task.Description = request.Description;
+                task.CoverImage = request.CoverImage;
+                task.EstimatedDurationMinutes = request.EstimatedDurationMinutes;
+
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapDelete("/api/tasks/{id:Guid}", async (Guid id, sportappContext db) =>
+            {
+                Models.Task? task = await db.Tasks.Where(t => t.Id == id).FirstOrDefaultAsync();
+                if (task == null)
+                    return Results.NotFound();
+                db.Tasks.Remove(task);
+                await db.SaveChangesAsync();
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
             app.Run();
         }
         
