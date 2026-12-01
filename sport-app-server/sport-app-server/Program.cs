@@ -1239,6 +1239,10 @@ namespace sport_app_server
             {
                 return await db.Tasks.Select(t => new { t.Id, t.Name, t.Description, t.EstimatedDurationMinutes, t.CoverImage}).ToListAsync();
             }).RequireAuthorization();
+            app.MapGet("/api/tasks/{id:Guid}", async (Guid id, sportappContext db) =>
+            {
+                return await db.Tasks.Where(t => t.Id == id).Select(t => new { t.Id, t.Name, t.Description, t.EstimatedDurationMinutes, t.CoverImage }).ToListAsync();
+            }).RequireAuthorization();
             
             app.Run();
         }
