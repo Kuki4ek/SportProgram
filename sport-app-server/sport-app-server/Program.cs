@@ -1227,7 +1227,8 @@ namespace sport_app_server
             }).RequireAuthorization();
             app.MapGet("/api/exercises/{id:int}", async (int id, sportappContext db) =>
             {
-                return await db.Exercises.Where(e => e.Id == id).Select(e => new { e.Id, e.Name, e.Description, e.Animation, e.DefaultCalories, e.Reward }).ToListAsync();
+                var exercise = await db.Exercises.Where(e => e.Id == id).Select(e => new { e.Id, e.Name, e.Description, e.Animation, e.DefaultCalories, e.Reward }).ToListAsync();
+                return exercise != null ? Results.Ok(exercise) : Results.NotFound();
             }).RequireAuthorization();
             app.MapPut("/api/exercises/{id:int}", async (int id, [FromBody] ExerciseRequest request, sportappContext db) =>
             {
