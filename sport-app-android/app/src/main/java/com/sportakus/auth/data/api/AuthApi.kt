@@ -47,7 +47,7 @@ data class UserProfile(
     val login: String = "",
     val email: String = "",
     val phone: String = "",
-    val fullName: String = "",
+    val nickname: String = "",
     val birthDate: String = "",
     val goal: String = "",
     val height: String = "",
@@ -62,7 +62,7 @@ data class UserProfile(
     val coinBalanceHistory: List<Int> = emptyList()
 ) {
     val displayName: String
-        get() = fullName.ifBlank { login.ifBlank { email.substringBefore('@') } }.ifBlank { "Спортсмен" }
+        get() = nickname.ifBlank { login.ifBlank { email.substringBefore('@') } }.ifBlank { "Спортсмен" }
 }
 
 sealed class CurrentUserApiResult {
@@ -83,8 +83,6 @@ sealed class CurrentUserApiResult {
     ) : CurrentUserApiResult()
 }
 
-<<<<<<< HEAD
-=======
 
 
 /** Partial update contract for PUT /api/users/me (specification 18.11). */
@@ -318,7 +316,6 @@ sealed class WorkoutCatalogApiResult {
     ) : WorkoutCatalogApiResult()
 }
 
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
 data class LoginApiRequest(val identifier: String, val password: String)
 
 sealed class LoginApiResult {
@@ -357,7 +354,8 @@ sealed class AuthActionApiResult {
         val httpStatus: Int?,
         val message: String,
         val renewedAccessToken: String? = null,
-        val renewedRefreshToken: String? = null
+        val renewedRefreshToken: String? = null,
+        val fieldErrors: Map<String, List<String>> = emptyMap()
     ) : AuthActionApiResult()
 }
 
@@ -366,7 +364,7 @@ sealed class RefreshTokenApiResult {
     data class Failure(val httpStatus: Int?, val message: String) : RefreshTokenApiResult()
 }
 
-/** API routes explicitly named in the backend specification dated 02.11. */
+/** API routes explicitly named in backend specifications dated 02.11 and 18.11. */
 object AuthEndpoints {
     const val EMAIL_CONFIRM = "/api/auth/email-confirm"
     const val REGISTER = "/api/auth/register"
@@ -378,8 +376,6 @@ object AuthEndpoints {
     const val LOGOUT = "/api/auth/logout"
     const val CURRENT_USER = "/api/users/me"
     const val UPDATE_CURRENT_USER = "/api/users/me"
-<<<<<<< HEAD
-=======
     const val CONFIRM_CURRENT_USER_EMAIL = "/api/users/me/email-confirm"
     const val PARTNERS = "/api/partners"
     const val TAGS = "/api/tags"
@@ -390,7 +386,6 @@ object AuthEndpoints {
     // The backend specification spells this route with one "m": recomended.
     const val USER_RECOMMENDED_TAGS = "/api/users/me/recomended-tags"
     const val USER_EXCLUDED_TAGS = "/api/users/me/excluded-tags"
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
 }
 
 /**
@@ -405,6 +400,8 @@ object AuthApi {
     ) {
         fun json(): JSONObject? = body.takeIf { it.isNotBlank() }
             ?.let { runCatching { JSONObject(it) }.getOrNull() }
+        fun jsonArray(): JSONArray? = body.takeIf { it.isNotBlank() }
+            ?.let { runCatching { JSONArray(it) }.getOrNull() }
     }
 
     private data class AuthorizedHttpResult(
@@ -468,7 +465,7 @@ object AuthApi {
             connection.connectTimeout = 12_000
             connection.readTimeout = 15_000
             connection.useCaches = false
-            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Accept", "application/json, application/problem+json")
             if (payload != null) {
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -480,7 +477,11 @@ object AuthApi {
                 connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             }
             val status = connection.responseCode
-            val responseStream = if (status >= 400) connection.errorStream else connection.inputStream
+            val responseStream = when {
+                status >= 400 -> connection.errorStream
+                status == 204 || status == 304 -> null
+                else -> connection.inputStream
+            }
             val body = responseStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             return HttpResult(status, body, connection.getHeaderField("Authorization"))
         } finally {
@@ -536,17 +537,23 @@ object AuthApi {
             ?.takeIf { it.isNotBlank() }
     }
 
-    private fun serverMessage(result: HttpResult, fallback: String): String =
-        errorFromJson(result) ?: when (result.status) {
+    private fun serverMessage(result: HttpResult, fallback: String): String {
+        val validationMessages = fieldErrors(result).values.flatten().distinct()
+        if (result.status == 400 && validationMessages.isNotEmpty()) {
+            return validationMessages.joinToString("\n")
+        }
+        return errorFromJson(result) ?: when (result.status) {
             400 -> "$fallback. Проверь переданные данные (HTTP 400)."
             401 -> "Сессия недействительна. Необходимо войти в приложение снова."
-            404 -> "Запрашиваемый endpoint не найден (HTTP 404). Проверь маршрут C# API."
+            403 -> "Недостаточно прав для выполнения операции (HTTP 403). Требуется роль ADMIN."
+            404 -> "Запрашиваемая запись или endpoint не найдены (HTTP 404)."
             409 -> "$fallback: такая запись уже существует (HTTP 409)."
             422 -> "$fallback: сервер отклонил формат данных (HTTP 422)."
             429 -> "Слишком много запросов. Подожди и попробуй ещё раз."
             in 500..599 -> "Ошибка сервера (${result.status}). Проверь журнал C# API."
             else -> "$fallback (HTTP ${result.status})."
         }
+    }
 
     private fun parseFieldErrors(errors: JSONObject?): Map<String, List<String>> {
         if (errors == null) return emptyMap()
@@ -564,7 +571,7 @@ object AuthApi {
                 is String -> listOf(value).filter { it.isNotBlank() }
                 else -> emptyList()
             }
-            if (messages.isNotEmpty()) parsed[key.lowercase()] = messages
+            if (messages.isNotEmpty()) parsed[key] = messages
         }
         return parsed
     }
@@ -933,23 +940,63 @@ object AuthApi {
         CurrentUserApiResult.Failure(null, networkErrorMessage(error))
     }
 
-    /** PUT /api/users/me. This user-profile route/DTO is outside the 02.11 auth specification. */
+    /** POST /api/users/me/email-confirm. A JWT is required by the 18.11 backend contract. */
+    fun requestCurrentUserEmailConfirmation(
+        baseUrl: String,
+        accessTokenValue: String,
+        storedRefreshToken: String?,
+        newEmail: String
+    ): AuthActionApiResult = try {
+        require(accessTokenValue.isNotBlank()) { "Сначала войдите в приложение." }
+        require(newEmail.isNotBlank()) { "Введите новый адрес электронной почты." }
+        val result = requestAuthorized(
+            baseUrl,
+            AuthEndpoints.CONFIRM_CURRENT_USER_EMAIL,
+            method = "POST",
+            payload = JSONObject().put("newEmail", newEmail.trim()),
+            accessTokenValue = accessTokenValue,
+            storedRefreshToken = storedRefreshToken
+        )
+        if (result.response.status in 200..299) {
+            AuthActionApiResult.Success(result.response.status, result.renewedAccessToken, result.renewedRefreshToken)
+        } else {
+            AuthActionApiResult.Failure(
+                result.response.status,
+                result.refreshError ?: serverMessage(result.response, "Не удалось отправить код на новую почту"),
+                result.renewedAccessToken,
+                result.renewedRefreshToken,
+                fieldErrors(result.response)
+            )
+        }
+    } catch (error: Exception) {
+        AuthActionApiResult.Failure(null, networkErrorMessage(error))
+    }
+
+    /**
+     * PUT /api/users/me. Only non-blank changed values are included; the backend ignores
+     * null/empty values. Email changes must include a code previously requested from
+     * POST /api/users/me/email-confirm.
+     */
     fun updateCurrentUserProfile(
         baseUrl: String,
         accessTokenValue: String,
-        profile: UserProfile,
+        update: ProfileUpdateRequest,
         storedRefreshToken: String? = null
     ): AuthActionApiResult = try {
         require(accessTokenValue.isNotBlank()) { "Сначала войдите в приложение." }
+        require(update.hasChanges) { "Нет изменений для сохранения." }
+        if (!update.newEmail.isNullOrBlank()) {
+            require(!update.emailCode.isNullOrBlank()) { "Для изменения почты сначала запроси и введи код подтверждения." }
+        }
         val payload = JSONObject().apply {
-            put("login", profile.login)
-            put("email", profile.email)
-            put("phone", profile.phone)
-            put("fullName", profile.fullName)
-            put("birthDate", profile.birthDate)
-            put("height", profile.height)
-            put("weight", profile.weight)
-            put("gender", profile.gender)
+            update.newLogin?.trim()?.takeIf { it.isNotEmpty() }?.let { put("newLogin", it) }
+            update.newNickname?.trim()?.takeIf { it.isNotEmpty() }?.let { put("newNickname", it) }
+            update.newEmail?.trim()?.takeIf { it.isNotEmpty() }?.let { put("newEmail", it) }
+            update.emailCode?.trim()?.takeIf { it.isNotEmpty() && !update.newEmail.isNullOrBlank() }?.let { put("emailCode", it) }
+            update.newPhone?.trim()?.takeIf { it.isNotEmpty() }?.let { put("newPhone", it) }
+            update.newPassword?.takeIf { it.isNotEmpty() }?.let { put("newPassword", it) }
+            update.weight?.let { put("weight", it) }
+            update.height?.let { put("height", it) }
         }
         val result = requestAuthorized(
             baseUrl,
@@ -966,15 +1013,14 @@ object AuthApi {
                 result.response.status,
                 result.refreshError ?: serverMessage(result.response, "Не удалось сохранить профиль"),
                 result.renewedAccessToken,
-                result.renewedRefreshToken
+                result.renewedRefreshToken,
+                fieldErrors(result.response)
             )
         }
     } catch (error: Exception) {
         AuthActionApiResult.Failure(null, networkErrorMessage(error))
     }
 
-<<<<<<< HEAD
-=======
     /** GET /api/tags. The backend returns a plain JSON array of {id, name}. */
     fun getTags(baseUrl: String, jwt: String, storedRefreshToken: String?): TagListApiResult = try {
         val result = requestAuthorized(
@@ -1564,7 +1610,6 @@ object AuthApi {
         contactPhone = json.optString("contactPhone", "")
     )
 
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
     private fun parseUserProfile(root: JSONObject): UserProfile {
         val data = root.optJSONObject("data") ?: root
         val user = data.optJSONObject("user") ?: root.optJSONObject("user") ?: data
@@ -1634,10 +1679,10 @@ object AuthApi {
         }.orEmpty()
 
         return UserProfile(
-            login = string("login", "nickname", "username", "userName"),
+            login = string("login", "username", "userName"),
             email = string("email", "mail"),
             phone = string("phone", "phoneNumber", "phone_number"),
-            fullName = string("fullName", "full_name", "name", "displayName", "display_name"),
+            nickname = string("nickname", "nickName", "nick_name"),
             birthDate = string("birthDate", "birth_date", "dateOfBirth", "date_of_birth"),
             goal = string("goal"),
             height = string("height", "heightCm", "height_cm"),

@@ -42,8 +42,6 @@ import com.sportakus.auth.data.api.LoginApiResult
 import com.sportakus.auth.data.api.PasswordRecoveryApiResult
 import com.sportakus.auth.data.api.AuthActionApiResult
 import com.sportakus.auth.data.api.UserProfile
-<<<<<<< HEAD
-=======
 import com.sportakus.auth.data.api.ProfileUpdateRequest
 import com.sportakus.auth.data.api.Partner
 import com.sportakus.auth.data.api.PartnerUpsertRequest
@@ -63,7 +61,6 @@ import com.sportakus.auth.data.api.ExerciseUpsertRequest
 import com.sportakus.auth.data.api.TaskUpsertRequest
 import com.sportakus.auth.data.api.TaskExerciseLink
 import com.sportakus.auth.data.api.CatalogMutationApiResult
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
 import com.sportakus.auth.data.api.CurrentUserApiResult
 import com.sportakus.auth.data.token.TokenStore
 import kotlinx.coroutines.Dispatchers
@@ -97,9 +94,6 @@ private enum class AuthDestination {
     MAIN_APP,
     WORKOUT_DETAIL,
     ADMIN_LIST,
-<<<<<<< HEAD
-    ADMIN_EDITOR
-=======
     ADMIN_EDITOR,
     ADMIN_EXERCISES,
     ADMIN_EXERCISE_EDITOR,
@@ -109,7 +103,6 @@ private enum class AuthDestination {
     PARTNERS,
     PARTNER_DETAILS,
     PARTNER_EDITOR
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
 }
 
 @Composable
@@ -123,10 +116,10 @@ fun AuthApp() {
     // is sent to the intro cards and questionnaire.
     var destination by remember { mutableStateOf(AuthDestination.SPLASH) }
     var serverSettingsReturn by remember { mutableStateOf(AuthDestination.AUTH_WELCOME) }
-    var currentUserName by rememberSaveable { mutableStateOf(preferences.getString("profile_display_name", "") ?: "") }
+    // Profile display name now comes from the server nickname (or login/email fallback).
+    var currentUserName by rememberSaveable { mutableStateOf("") }
+    var profileSaving by remember { mutableStateOf(false) }
     var currentProfile by remember { mutableStateOf(UserProfile()) }
-<<<<<<< HEAD
-=======
     val partnerCatalog = remember { mutableStateListOf<Partner>() }
     var selectedPartner by remember { mutableStateOf<Partner?>(null) }
     var partnerLoading by remember { mutableStateOf(false) }
@@ -154,9 +147,9 @@ fun AuthApp() {
     var streakDays by remember { mutableStateOf(0) }
     var mainReturnToShop by rememberSaveable { mutableStateOf(false) }
     val shopProducts = remember { mutableStateListOf<ShopProduct>() }
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
     var activeWorkoutTitle by rememberSaveable { mutableStateOf<String?>(null) }
     var activeWorkoutSeconds by rememberSaveable { mutableStateOf(0) }
+    var activeWorkoutPaused by rememberSaveable { mutableStateOf(false) }
     var currentAccountKey by rememberSaveable {
         mutableStateOf(preferences.getString("active_account_identity", "") ?: "")
     }
@@ -209,8 +202,6 @@ fun AuthApp() {
     // Shared UI message state must be declared before callbacks that capture it.
     var notice by remember { mutableStateOf<String?>(null) }
 
-<<<<<<< HEAD
-=======
     // A 401 after the automatic refresh attempt means the refresh token is no longer valid.
     // Clear only the active session and route the user to authentication; account-local data remains.
     val requireFreshLogin: (String) -> Unit = { message ->
@@ -387,7 +378,6 @@ fun AuthApp() {
         }
     }
 
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
     val loadCurrentProfile: () -> Unit = {
         val accessToken = TokenStore.getAccessToken(context)
         val refreshToken = TokenStore.getRefreshToken(context)
@@ -397,17 +387,6 @@ fun AuthApp() {
                     AuthApi.getCurrentUserName(serverBaseUrl, accessToken, refreshToken)
                 }) {
                     is CurrentUserApiResult.Success -> {
-<<<<<<< HEAD
-                        currentProfile = result.profile
-                        currentUserName = result.profile.displayName
-                        if (!result.renewedAccessToken.isNullOrBlank()) {
-                            TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refreshToken)
-                        }
-                        preferences.edit()
-                            .putString(profileDisplayNamePreferenceKey(currentAccountKey.ifBlank { "guest" }), currentUserName)
-                            .putString("profile_display_name", currentUserName)
-                            .apply()
-=======
                         if (!result.renewedAccessToken.isNullOrBlank()) {
                             TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refreshToken)
                         }
@@ -454,20 +433,16 @@ fun AuthApp() {
                                 excludedProfileTagIds = preferences.getString("survey_${suffix}_excluded_tags", "").orEmpty().split(',').mapNotNull { it.toIntOrNull() }.toSet()
                             }
                         }
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
                     }
                     is CurrentUserApiResult.Failure -> {
                         if (!result.renewedAccessToken.isNullOrBlank()) {
                             TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refreshToken)
                         }
                         // Do not manufacture profile data on API failure. Unknown fields stay blank/zero.
-                        currentProfile = currentProfile.copy(
-                            login = currentProfile.login.ifBlank { currentUserName }
-                        )
+                        currentUserName = currentProfile.displayName
                         notice = result.message
                         if (result.httpStatus == 401) {
-                            TokenStore.clear(context)
-                            destination = AuthDestination.LOGIN
+                            requireFreshLogin("Сессия истекла. Войди в аккаунт повторно.")
                         }
                     }
                 }
@@ -475,10 +450,11 @@ fun AuthApp() {
         }
     }
 
-    LaunchedEffect(activeWorkoutTitle) {
+    LaunchedEffect(activeWorkoutTitle, activeWorkoutPaused) {
         if (activeWorkoutTitle.isNullOrBlank()) {
             activeWorkoutSeconds = 0
-        } else {
+            activeWorkoutPaused = false
+        } else if (!activeWorkoutPaused) {
             while (true) {
                 delay(1_000)
                 activeWorkoutSeconds += 1
@@ -532,33 +508,6 @@ fun AuthApp() {
         surveyTagsError = null
     }
 
-<<<<<<< HEAD
-    // Kept as a no-op for compatibility with existing screen signatures.
-    val toggleTheme: () -> Unit = {}
-    val completeOnboarding: () -> Unit = {
-        val accountIdentity = currentAccountKey.ifBlank { "guest" }
-        val answerSuffix = accountPreferenceSuffix(accountIdentity)
-        preferences.edit()
-            .putBoolean(questionnaireCompletedPreferenceKey(accountIdentity), true)
-            // Kept for compatibility with older local builds; routing uses the scoped key above.
-            .putBoolean("questionnaire_completed", true)
-            .putString("questionnaire_${answerSuffix}_reasons", questionnaireReasons)
-            .putString("questionnaire_${answerSuffix}_height", questionnaireHeight)
-            .putString("questionnaire_${answerSuffix}_weight", questionnaireWeight)
-            .putString("questionnaire_${answerSuffix}_gender", questionnaireGender)
-            .putString("questionnaire_${answerSuffix}_birth_date", "$birthDay|$birthMonth|$birthYear")
-            .putString("questionnaire_${answerSuffix}_intensity", questionnaireIntensity)
-            .putString("questionnaire_${answerSuffix}_regularity", questionnaireRegularity)
-            .putString("questionnaire_${answerSuffix}_volume", questionnaireVolume)
-            .putString("questionnaire_${answerSuffix}_days", questionnaireDays)
-            .putString("questionnaire_${answerSuffix}_formats", questionnaireFormats)
-            .putString("questionnaire_${answerSuffix}_goals", questionnaireGoals)
-            .putString("questionnaire_${answerSuffix}_medical", questionnaireMedical)
-            .putString(profileDisplayNamePreferenceKey(accountIdentity), currentUserName)
-            .putString("profile_display_name", currentUserName)
-            .apply()
-        destination = AuthDestination.MAIN_APP
-=======
     val submitUserSurvey: () -> Unit = {
         val height = questionnaireHeight.toIntOrNull()
         val weight = questionnaireWeight.toIntOrNull()
@@ -625,7 +574,6 @@ fun AuthApp() {
                 }
             }
         }
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
     }
 
     // Intro is optional and is not the server survey. A guest may leave it without
@@ -659,8 +607,6 @@ fun AuthApp() {
             AuthDestination.WORKOUT_DETAIL -> AuthDestination.MAIN_APP
             AuthDestination.ADMIN_LIST -> AuthDestination.MAIN_APP
             AuthDestination.ADMIN_EDITOR -> AuthDestination.ADMIN_LIST
-<<<<<<< HEAD
-=======
             AuthDestination.ADMIN_EXERCISES -> AuthDestination.ADMIN_LIST
             AuthDestination.ADMIN_EXERCISE_EDITOR -> AuthDestination.ADMIN_EXERCISES
             AuthDestination.ADMIN_COMPOSITION -> AuthDestination.ADMIN_LIST
@@ -669,7 +615,6 @@ fun AuthApp() {
             AuthDestination.PARTNERS -> AuthDestination.MAIN_APP
             AuthDestination.PARTNER_DETAILS -> AuthDestination.PARTNERS
             AuthDestination.PARTNER_EDITOR -> AuthDestination.PARTNERS
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
         }
     }
 
@@ -678,11 +623,7 @@ fun AuthApp() {
         val loginError = registrationUsernameError(registrationLogin)
         val emailError = registrationEmailError(registrationEmail)
         val phoneError = registrationPhoneError(registrationPhone)
-        val passwordError = when {
-            registrationPassword.isBlank() -> "Пароль обязателен"
-            registrationPassword.length < 8 -> "Пароль должен содержать не менее 8 символов"
-            else -> null
-        }
+        val passwordError = passwordPolicyError(registrationPassword)
         val locallyValid = loginError == null && emailError == null && phoneError == null && passwordError == null
 
         // Step 1: validate locally and ask the server to send an email code.
@@ -721,8 +662,8 @@ fun AuthApp() {
     val submitLogin: () -> Unit = {
         when {
             loginIdentifier.isBlank() -> notice = "Введите логин, почту или телефон."
+            loginIdentifierError(loginIdentifier) != null -> notice = loginIdentifierError(loginIdentifier)
             loginPassword.isBlank() -> notice = "Введите пароль."
-            loginPassword.length < 8 -> notice = "Пароль должен содержать не менее 8 символов."
             loginSubmitting -> Unit
             else -> {
                 notice = null
@@ -749,11 +690,11 @@ fun AuthApp() {
                             currentAccountKey = preferences.getString(accountAliasPreferenceKey(loginIdentifier), null)
                                 ?: tokenIdentity
                             preferences.edit().putString("active_account_identity", currentAccountKey).apply()
-                            currentUserName = loginIdentifier.substringBefore('@').ifBlank { "Спортсмен" }
                             currentProfile = UserProfile(
                                 login = if (loginIdentifier.contains('@')) "" else loginIdentifier,
                                 email = loginIdentifier.takeIf { it.contains('@') }.orEmpty()
                             )
+                            currentUserName = currentProfile.displayName
                             loadCurrentProfile()
                             val questionnaireDone = preferences.getBoolean(
                                 questionnaireCompletedPreferenceKey(currentAccountKey), false
@@ -779,17 +720,6 @@ fun AuthApp() {
         }
     }
 
-<<<<<<< HEAD
-    LaunchedEffect(destination) {
-        if (destination == AuthDestination.SPLASH) {
-            // Every app launch begins with the persisted theme selection.
-            delay(1200)
-            if (destination == AuthDestination.SPLASH) {
-                destination = if (preferences.getBoolean("safety_note_seen", false)) {
-                    AuthDestination.AUTH_WELCOME
-                } else {
-                    AuthDestination.SAFETY_NOTE
-=======
     LaunchedEffect(Unit) {
         // Keep the branded splash visible briefly, then restore the persisted session.
         // SharedPreferences survives process death; refreshing here makes the saved
@@ -896,7 +826,6 @@ fun AuthApp() {
                         currentAccountKey.isNotBlank() -> AuthDestination.QUESTION_BODY
                         else -> AuthDestination.AUTH_WELCOME
                     }
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
                 }
             }
         }
@@ -996,6 +925,7 @@ fun AuthApp() {
                                 currentProfile = UserProfile()
                                 activeWorkoutTitle = null
                                 activeWorkoutSeconds = 0
+                                activeWorkoutPaused = false
                                 destination = AuthDestination.MAIN_APP
                             },
                             onProvider = { provider -> notice = "Регистрация через $provider пока не подключена к серверу." },
@@ -1055,13 +985,8 @@ fun AuthApp() {
                                 ?: if (registrationEmailTouched || registrationAttempted) registrationEmailError(registrationEmail) else null,
                             phoneError = serverRegistrationFieldErrors["phone"]
                                 ?: if (registrationPhoneTouched || registrationAttempted) registrationPhoneError(registrationPhone) else null,
-                            passwordError = serverRegistrationFieldErrors["password"] ?: if (registrationPasswordTouched || registrationAttempted) {
-                                when {
-                                    registrationPassword.isBlank() -> "Пароль обязателен"
-                                    registrationPassword.length < 8 -> "Пароль должен содержать не менее 8 символов"
-                                    else -> null
-                                }
-                            } else null,
+                            passwordError = serverRegistrationFieldErrors["password"]
+                                ?: if (registrationPasswordTouched || registrationAttempted) passwordPolicyError(registrationPassword) else null,
                             darkTheme = activeDarkTheme,
                             onToggleTheme = toggleTheme,
                             onBack = { destination = AuthDestination.AUTH_WELCOME },
@@ -1165,20 +1090,18 @@ fun AuthApp() {
                                                     TokenStore.saveTokens(context, result.jwt, result.refreshToken)
                                                     isGuestSession = false
                                                     currentAccountKey = jwtAccountIdentity(result.jwt, registrationEmail)
-                                                    currentUserName = registrationLogin.trim().ifBlank { "Спортсмен" }
                                                     currentProfile = UserProfile(
                                                         login = registrationLogin.trim(),
                                                         email = registrationEmail.trim(),
                                                         phone = registrationPhone.takeIf { it.isNotBlank() }?.let { formatPhoneForRegistrationApi(it).orEmpty() }.orEmpty()
                                                     )
+                                                    currentUserName = currentProfile.displayName
                                                     loadCurrentProfile()
                                                     preferences.edit()
                                                         .putString("active_account_identity", currentAccountKey)
-                                                        .putString(profileDisplayNamePreferenceKey(currentAccountKey), currentUserName)
                                                         .putString(accountAliasPreferenceKey(registrationLogin), currentAccountKey)
                                                         .putString(accountAliasPreferenceKey(registrationEmail), currentAccountKey)
                                                         .putString(accountAliasPreferenceKey(registrationPhone), currentAccountKey)
-                                                        .putString("profile_display_name", currentUserName)
                                                         .apply()
                                                     val questionnaireDone = preferences.getBoolean(
                                                         questionnaireCompletedPreferenceKey(currentAccountKey), false
@@ -1354,10 +1277,11 @@ fun AuthApp() {
                             darkTheme = activeDarkTheme,
                             onToggleTheme = toggleTheme,
                             onBack = { destination = AuthDestination.RECOVERY_VERIFY_CODE },
+                            passwordValidationError = if (newPassword.isNotEmpty()) passwordPolicyError(newPassword) else null,
                             onReset = {
                                 when {
                                     newPassword.isBlank() -> notice = "Введите новый пароль."
-                                    newPassword.length < 8 -> Unit
+                                    passwordPolicyError(newPassword) != null -> notice = passwordPolicyError(newPassword)
                                     newPassword != confirmPassword -> notice = "Пароли не совпадают."
                                     recoverySubmitting -> Unit
                                     else -> {
@@ -1439,22 +1363,24 @@ fun AuthApp() {
                             partners = partnerCatalog.toList(),
                             activeWorkoutTitle = activeWorkoutTitle,
                             activeWorkoutSeconds = activeWorkoutSeconds,
+                            activeWorkoutPaused = activeWorkoutPaused,
+                            onToggleWorkoutPause = { activeWorkoutPaused = !activeWorkoutPaused },
                             onFinishWorkout = {
                                 if (!activeWorkoutTitle.isNullOrBlank()) {
                                     streakDays = recordCompletedWorkout(preferences, currentAccountKey)
                                 }
                                 activeWorkoutTitle = null
                                 activeWorkoutSeconds = 0
+                                activeWorkoutPaused = false
                             },
-                            isAdmin = com.sportakus.auth.BuildConfig.DEBUG || jwtHasAdminRole(TokenStore.getJwt(context)),
+                            isAdmin = jwtHasAdminRole(TokenStore.getAccessToken(context)),
+                            roleLabel = jwtRoleLabel(TokenStore.getAccessToken(context)),
                             onOpenExercise = { id ->
                                 selectedExerciseId = id
                                 destination = AuthDestination.WORKOUT_DETAIL
                             },
                             onToggleFavorite = toggleFavorite,
                             onOpenAdmin = { destination = AuthDestination.ADMIN_LIST },
-<<<<<<< HEAD
-=======
                             onOpenTagAdmin = {
                                 if (jwtHasAdminRole(TokenStore.getAccessToken(context))) {
                                     tagAdminMessage = null
@@ -1527,16 +1453,21 @@ fun AuthApp() {
                                     }
                                 }
                             },
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
                             onLogout = {
                                 val accessToken = TokenStore.getAccessToken(context)
                                 val refreshToken = TokenStore.getRefreshToken(context)
                                 coroutineScope.launch {
-                                    if (!accessToken.isNullOrBlank()) {
+                                    val remoteLogoutResult = if (!accessToken.isNullOrBlank() && !refreshToken.isNullOrBlank()) {
                                         withContext(Dispatchers.IO) {
                                             AuthApi.logout(serverBaseUrl, accessToken, refreshToken)
                                         }
+                                    } else {
+                                        null
                                     }
+
+                                    // Always clear the local session so the user can leave
+                                    // the account even when the device is offline. The
+                                    // message distinguishes remote logout success/failure.
                                     TokenStore.clear(context)
                                     isGuestSession = false
                                     currentAccountKey = ""
@@ -1545,46 +1476,27 @@ fun AuthApp() {
                                     currentUserName = ""
                                     activeWorkoutTitle = null
                                     activeWorkoutSeconds = 0
+                                    activeWorkoutPaused = false
                                     preferences.edit().remove("active_account_identity").apply()
                                     destination = AuthDestination.AUTH_WELCOME
+
+                                    notice = when (remoteLogoutResult) {
+                                        is AuthActionApiResult.Success -> null
+                                        is AuthActionApiResult.Failure -> "На устройстве выход выполнен, но сервер не подтвердил завершение сессии: ${remoteLogoutResult.message}"
+                                        null -> "Локальная сессия очищена. Для серверного выхода не хватило токенов авторизации."
+                                    }
                                 }
                             },
-<<<<<<< HEAD
-                            onProfileSave = { updatedProfile, onCompleted ->
-                                val accessToken = TokenStore.getAccessToken(context)
-                                if (accessToken.isNullOrBlank()) {
-                                    notice = "Для сохранения профиля необходимо войти в аккаунт."
-                                    onCompleted(false)
-=======
                             onProfileSave = { update, recommendedIds, excludedIds, onCompleted ->
                                 val tagsChanged = recommendedIds != recommendedProfileTagIds || excludedIds != excludedProfileTagIds
                                 if (profileSaving) {
                                     onCompleted(false, "Сохранение уже выполняется.")
                                 } else if (!update.hasChanges && !tagsChanged) {
                                     onCompleted(true, "Изменений нет.")
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
                                 } else {
+                                    profileSaving = true
+                                    notice = null
                                     coroutineScope.launch {
-<<<<<<< HEAD
-                                        when (val result = withContext(Dispatchers.IO) {
-                                            AuthApi.updateCurrentUserProfile(serverBaseUrl, accessToken, updatedProfile, TokenStore.getRefreshToken(context))
-                                        }) {
-                                            is AuthActionApiResult.Success -> {
-                                                if (!result.renewedAccessToken.isNullOrBlank()) {
-                                                    TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: TokenStore.getRefreshToken(context))
-                                                }
-                                                currentProfile = updatedProfile
-                                                currentUserName = updatedProfile.displayName
-                                                preferences.edit()
-                                                    .putString(profileDisplayNamePreferenceKey(currentAccountKey.ifBlank { "guest" }), currentUserName)
-                                                    .putString("profile_display_name", currentUserName)
-                                                    .apply()
-                                                onCompleted(true)
-                                            }
-                                            is AuthActionApiResult.Failure -> {
-                                                if (!result.renewedAccessToken.isNullOrBlank()) {
-                                                    TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: TokenStore.getRefreshToken(context))
-=======
                                         var saveSucceeded = true
                                         var saveMessage = "Профиль сохранён."
                                         val jwt = TokenStore.getAccessToken(context)
@@ -1689,24 +1601,14 @@ fun AuthApp() {
                                                         storeRenewedTokens(result.renewedAccessToken, result.renewedRefreshToken)
                                                         if (result.httpStatus == 401) requireFreshLogin(result.message)
                                                     }
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
                                                 }
-                                                if (result.httpStatus == 401) {
-                                                    TokenStore.clear(context)
-                                                    destination = AuthDestination.LOGIN
-                                                }
-                                                notice = result.message
-                                                onCompleted(false)
                                             }
                                         }
-<<<<<<< HEAD
-=======
 
                                         currentUserName = currentProfile.displayName
                                         notice = if (saveSucceeded) null else saveMessage
                                         profileSaving = false
                                         onCompleted(saveSucceeded, saveMessage)
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
                                     }
                                 }
                             }
@@ -1725,6 +1627,7 @@ fun AuthApp() {
                                     onStart = {
                                         activeWorkoutTitle = exercise.title
                                         activeWorkoutSeconds = 0
+                                        activeWorkoutPaused = false
                                         destination = AuthDestination.MAIN_APP
                                     }
                                 )
@@ -2015,8 +1918,6 @@ fun AuthApp() {
                             }
                         )
 
-<<<<<<< HEAD
-=======
                         AuthDestination.PARTNERS -> PartnersListScreen(
                             partners = partnerCatalog.toList(),
                             isLoading = partnerLoading,
@@ -2170,7 +2071,6 @@ fun AuthApp() {
                             }
                         )
 
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
                         AuthDestination.SERVER_HELLO -> ServerHelloScreen(
                             baseUrl = serverBaseUrl,
                             onBackToAuth = { destination = AuthDestination.AUTH_WELCOME }
@@ -2207,12 +2107,10 @@ private fun accountPreferenceSuffix(identity: String): String {
 private fun questionnaireCompletedPreferenceKey(identity: String): String =
     "questionnaire_completed_${accountPreferenceSuffix(identity)}"
 
-private fun profileDisplayNamePreferenceKey(identity: String): String =
-    "profile_display_name_${accountPreferenceSuffix(identity)}"
-
 private fun accountAliasPreferenceKey(identifier: String): String =
     "account_identity_alias_${accountPreferenceSuffix(identifier)}"
 
+/** Local-only full name, scoped to the authenticated account. */
 /** Prefer a stable server identity claim; fall back to the login/email entered by the user. */
 private fun jwtAccountIdentity(token: String?, fallback: String): String {
     if (!token.isNullOrBlank()) {
@@ -2329,9 +2227,51 @@ private fun normalizeBaseUrl(raw: String): String? {
     return value
 }
 
-/** Client-side checks mirror the rules described by the C# registration endpoint. */
-private fun registrationUsernameError(value: String): String? =
-    if (value.isBlank()) "Имя пользователя обязательно" else null
+/** Client-side checks mirror the login/password rules provided by the backend. */
+private const val PASSWORD_SPECIAL_CHARACTERS = "!\"#\$%&'()*+,-./:;<=>?@[]^{|}~"
+private val PASSWORD_ALLOWED_CHARACTERS: Set<Char> = (
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789" + PASSWORD_SPECIAL_CHARACTERS
+).toSet()
+
+private fun loginIdentifierError(value: String): String? {
+    val identifier = value.trim()
+    if (identifier.isEmpty()) return "Введите логин, почту или телефон."
+    if (identifier.contains('@')) return registrationEmailError(identifier)
+
+    val phoneCandidate = identifier.any(Char::isDigit) &&
+        identifier.all { it.isDigit() || it in "+ ()-" }
+    if (phoneCandidate) {
+        return if (isCompleteInternationalPhone(identifier)) null
+        else "Введите корректный номер телефона с кодом страны."
+    }
+    return registrationUsernameError(identifier)
+}
+
+private fun registrationUsernameError(value: String): String? {
+    if (value.isEmpty()) return "Логин обязателен"
+    if (value.length > 50) return "Логин не должен превышать 50 символов"
+    if (value.first() !in 'A'..'Z' && value.first() !in 'a'..'z' && value.first() != '_') {
+        return "Логин должен начинаться с латинской буквы или символа _"
+    }
+    if (value.any { it !in 'A'..'Z' && it !in 'a'..'z' && it !in '0'..'9' && it != '_' }) {
+        return "Логин может содержать только латинские буквы, цифры и символ _"
+    }
+    return null
+}
+
+private fun passwordPolicyError(value: String): String? {
+    if (value.isEmpty()) return "Пароль обязателен"
+    val issues = mutableListOf<String>()
+    if (value.length < 8) issues += "не менее 8 символов"
+    if (value.any { it !in PASSWORD_ALLOWED_CHARACTERS }) {
+        issues += "только латинские буквы, цифры и разрешённые спецсимволы"
+    }
+    if (value.none { it in 'A'..'Z' }) issues += "хотя бы одну заглавную букву"
+    if (value.none { it in 'a'..'z' }) issues += "хотя бы одну строчную букву"
+    if (value.none { it in '0'..'9' }) issues += "хотя бы одну цифру"
+    if (value.none { it in PASSWORD_SPECIAL_CHARACTERS }) issues += "хотя бы один специальный символ"
+    return if (issues.isEmpty()) null else "Пароль должен содержать: ${issues.joinToString(", ")}."
+}
 
 private fun registrationEmailError(value: String): String? {
     if (value.isBlank()) return "Почта обязательна"
@@ -2347,43 +2287,54 @@ private fun registrationPhoneError(value: String): String? {
     return if (isCompleteInternationalPhone(value)) null else "Введите корректный номер с международным кодом страны."
 }
 
-/** Read standard ASP.NET/JWT role claim variants. UI visibility is not an authorization boundary. */
-private fun jwtHasAdminRole(token: String?): Boolean {
-    if (token.isNullOrBlank()) return false
+/** Role claims are read from the access-token payload only to tailor UI visibility.
+ * The backend must still enforce every administrative operation and may return 403.
+ */
+private fun jwtRoleNames(token: String?): List<String> {
+    if (token.isNullOrBlank()) return emptyList()
     return try {
         val parts = token.split('.')
-        if (parts.size < 2) return false
+        if (parts.size < 2) return emptyList()
         val payloadBytes = Base64.decode(parts[1], Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
         val payload = JSONObject(String(payloadBytes, Charsets.UTF_8))
+        val roles = linkedSetOf<String>()
+
+        fun collect(value: Any?) {
+            when (value) {
+                is String -> value.split(',', ';').map { it.trim() }.filter { it.isNotBlank() }.forEach { roles.add(it) }
+                is org.json.JSONArray -> for (index in 0 until value.length()) collect(value.opt(index))
+                is JSONObject -> {
+                    val keys = value.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        if (key.contains("role", ignoreCase = true) || key.equals("name", ignoreCase = true) || key.equals("value", ignoreCase = true)) {
+                            collect(value.opt(key))
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+
         val keys = payload.keys()
         while (keys.hasNext()) {
             val key = keys.next()
-            val normalized = key.lowercase()
             val value = payload.opt(key)
-            if (normalized.contains("role") && valueContainsAdmin(value)) return true
-            if ((normalized == "isadmin" || normalized == "is_admin") && value == true) return true
+            if (key.contains("role", ignoreCase = true)) collect(value)
+            if ((key.equals("isadmin", ignoreCase = true) || key.equals("is_admin", ignoreCase = true)) && value == true) {
+                roles.add("ADMIN")
+            }
         }
-        false
+        roles.toList()
     } catch (_: Exception) {
-        false
+        emptyList()
     }
 }
 
-private fun valueContainsAdmin(value: Any?): Boolean = when (value) {
-    is String -> value.split(',', ';', ' ').any { it.equals("admin", ignoreCase = true) }
-    is org.json.JSONArray -> (0 until value.length()).any { valueContainsAdmin(value.opt(it)) }
-    is JSONObject -> {
-        val keys = value.keys()
-        var found = false
-        while (keys.hasNext() && !found) {
-            val key = keys.next()
-            if (key.contains("role", ignoreCase = true) || key.equals("name", ignoreCase = true)) {
-                found = valueContainsAdmin(value.opt(key))
-            }
-        }
-        found
-    }
-    else -> false
+private fun jwtRoleLabel(token: String?): String = jwtRoleNames(token).joinToString(", ")
+
+private fun jwtHasAdminRole(token: String?): Boolean = jwtRoleNames(token).any { role ->
+    role.trim().uppercase().removePrefix("ROLE_") in setOf("ADMIN", "ADMINISTRATOR")
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

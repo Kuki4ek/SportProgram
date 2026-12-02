@@ -36,8 +36,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import com.sportakus.auth.data.api.UserProfile
-<<<<<<< HEAD
-=======
 import com.sportakus.auth.data.api.ProfileUpdateRequest
 import com.sportakus.auth.data.api.Partner
 import com.sportakus.auth.data.api.WorkoutTag
@@ -48,7 +46,6 @@ import com.airbnb.lottie.compose.LottieConstants
 import com.airbnb.lottie.compose.animateLottieCompositionAsState
 import com.airbnb.lottie.compose.rememberLottieComposition
 import androidx.compose.ui.layout.ContentScale
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +62,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -184,16 +182,15 @@ fun MainAppScreen(
     shopProducts: List<ShopProduct>,
     partners: List<Partner>,
     isAdmin: Boolean,
+    roleLabel: String,
     activeWorkoutTitle: String?,
     activeWorkoutSeconds: Int,
+    activeWorkoutPaused: Boolean,
+    onToggleWorkoutPause: () -> Unit,
     onFinishWorkout: () -> Unit,
     onOpenExercise: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onOpenAdmin: () -> Unit,
-<<<<<<< HEAD
-    onLogout: () -> Unit,
-    onProfileSave: (UserProfile, (Boolean) -> Unit) -> Unit
-=======
     onOpenTagAdmin: () -> Unit,
     onOpenPartners: () -> Unit,
     onAddPartner: () -> Unit,
@@ -205,7 +202,6 @@ fun MainAppScreen(
     onLogout: () -> Unit,
     onRequestEmailCode: (String, (Boolean, String) -> Unit) -> Unit,
     onProfileSave: (ProfileUpdateRequest, Set<Int>, Set<Int>, (Boolean, String) -> Unit) -> Unit
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
 ) {
     var tab by rememberSaveable { mutableStateOf(if (startOnShop) MainTab.SHOP else MainTab.HOME) }
     var profileEditorOpen by rememberSaveable { mutableStateOf(false) }
@@ -245,6 +241,8 @@ fun MainAppScreen(
                 coinBalanceHistory = coinBalanceHistory,
                 activeWorkoutTitle = activeWorkoutTitle,
                 activeWorkoutSeconds = activeWorkoutSeconds,
+                activeWorkoutPaused = activeWorkoutPaused,
+                onToggleWorkoutPause = onToggleWorkoutPause,
                 onFinishWorkout = onFinishWorkout,
                 exercises = exercises.filter { it.published },
                 catalogLoading = workoutCatalogLoading,
@@ -285,15 +283,11 @@ fun MainAppScreen(
                     initialRecommendedTagIds = recommendedTagIds,
                     initialExcludedTagIds = excludedTagIds,
                     onBack = { profileEditorOpen = false },
-<<<<<<< HEAD
-                    onSave = { updated ->
-                        onProfileSave(updated) { saved ->
-=======
                     onRequestEmailCode = onRequestEmailCode,
                     onSave = { update, recommended, excluded, completed ->
                         onProfileSave(update, recommended, excluded) { saved, message ->
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
                             if (saved) profileEditorOpen = false
+                            completed(saved, message)
                         }
                     }
                 )
@@ -303,13 +297,11 @@ fun MainAppScreen(
                     favoriteCount = favoriteExerciseIds.size,
                     streakDays = streakDays,
                     isAdmin = isAdmin,
+                    roleLabel = roleLabel,
                     onBack = { tab = MainTab.HOME },
                     onOpenAdmin = onOpenAdmin,
-<<<<<<< HEAD
-=======
                     onOpenTagAdmin = onOpenTagAdmin,
                     onOpenFavorites = { tab = MainTab.FAVORITES },
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
                     onLogout = onLogout,
                     onEditProfile = { profileEditorOpen = true }
                 )
@@ -347,6 +339,8 @@ private fun HomeDashboardScreen(
     coinBalanceHistory: List<Int>,
     activeWorkoutTitle: String?,
     activeWorkoutSeconds: Int,
+    activeWorkoutPaused: Boolean,
+    onToggleWorkoutPause: () -> Unit,
     onFinishWorkout: () -> Unit,
     exercises: List<WorkoutExercise>,
     catalogLoading: Boolean,
@@ -391,14 +385,29 @@ private fun HomeDashboardScreen(
                         shadowElevation = 5.dp
                     ) {
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(48.dp).border(4.dp, Color(0xFF00C4D9), CircleShape).padding(5.dp).clip(CircleShape).background(Color(0xFF254400)), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Filled.Pause, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                            IconButton(
+                                onClick = onToggleWorkoutPause,
+                                modifier = Modifier.size(48.dp)
+                                    .border(3.dp, Color(0xFF00C4D9), CircleShape)
+                                    .padding(4.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF254400))
+                            ) {
+                                Icon(
+                                    if (activeWorkoutPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                                    contentDescription = if (activeWorkoutPaused) "Продолжить тренировку" else "Приостановить тренировку",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
                             Column(Modifier.weight(1f).padding(start = 13.dp)) {
                                 AppText("В процессе", 12, color = Color(0xFF00C4D9), weight = FontWeight.Medium)
                                 AppText(activeWorkoutTitle.orEmpty(), 17, FontWeight.SemiBold, color = Color.White, maxLines = 1)
                             }
-                            AppText(formatElapsedTime(activeWorkoutSeconds), 22, FontWeight.Bold, color = Color(0xFFFFD21F))
+                            Column(horizontalAlignment = Alignment.End) {
+                                AppText(formatElapsedTime(activeWorkoutSeconds), 22, FontWeight.Bold, color = Color(0xFFFFD21F))
+                                if (activeWorkoutPaused) AppText("Пауза", 10, FontWeight.Medium, color = Color.White.copy(alpha = .85f))
+                            }
                             Spacer(Modifier.width(5.dp))
                             IconButton(onClick = onFinishWorkout, modifier = Modifier.size(30.dp)) {
                                 Icon(Icons.Filled.Close, contentDescription = "Завершить тренировку", tint = Color.White, modifier = Modifier.size(20.dp))
@@ -654,7 +663,6 @@ private fun SearchCatalogScreen(
     var gridView by rememberSaveable { mutableStateOf(false) }
     var showAllRecent by rememberSaveable { mutableStateOf(false) }
 
-    // Search is exercise-only: category names are not displayed as sections or filters.
     val matching = exercises.filter { exercise ->
         query.isBlank() ||
             exercise.title.contains(query, ignoreCase = true) ||
@@ -689,9 +697,36 @@ private fun SearchCatalogScreen(
             )
         }
 
+        // View mode is available immediately on opening the search tab, even before typing.
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AppText(
+                if (query.isBlank()) "Тренировки" else "${results.size} результатов",
+                14,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = { gridView = true }, modifier = Modifier.size(38.dp)) {
+                Icon(
+                    Icons.Filled.GridView,
+                    contentDescription = "Плиткой по две",
+                    tint = if (gridView) Color(0xFF79B505) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(25.dp)
+                )
+            }
+            IconButton(onClick = { gridView = false }, modifier = Modifier.size(38.dp)) {
+                Icon(
+                    Icons.Filled.ViewAgenda,
+                    contentDescription = "Списком",
+                    tint = if (!gridView) Color(0xFF79B505) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(25.dp)
+                )
+            }
+        }
+
         if (query.isBlank()) {
             if (recentSearches.isNotEmpty()) {
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AppText("Недавний поиск", 17, FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     TextButton(onClick = { showAllRecent = !showAllRecent }) {
@@ -726,23 +761,8 @@ private fun SearchCatalogScreen(
                     Spacer(Modifier.height(7.dp))
                 }
             }
-
-            Spacer(Modifier.height(22.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AppText("Тренировки", 19, FontWeight.Bold, modifier = Modifier.weight(1f))
-                AppText(exercises.size.toString(), 13, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Spacer(Modifier.height(10.dp))
-            if (exercises.isEmpty()) {
-                EmptyCatalogPlaceholder("Тренировки появятся, когда будут доступны в каталоге.")
-            } else {
-                exercises.forEach { exercise ->
-                    CatalogWorkoutRow(exercise) { onOpenExercise(exercise.id) }
-                    Spacer(Modifier.height(9.dp))
-                }
-            }
         } else {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(8.dp))
             Row(
                 Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -754,31 +774,6 @@ private fun SearchCatalogScreen(
                     }
                 }
             }
-<<<<<<< HEAD
-            Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AppText(
-                    "${results.size} результатов",
-                    14,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = { gridView = true }, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        Icons.Filled.GridView,
-                        contentDescription = "Плиткой",
-                        tint = if (gridView) Color(0xFF79B505) else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(25.dp)
-                    )
-                }
-                IconButton(onClick = { gridView = false }, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        Icons.Filled.ViewAgenda,
-                        contentDescription = "Списком",
-                        tint = if (!gridView) Color(0xFF79B505) else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(25.dp)
-                    )
-=======
         }
 
         Spacer(Modifier.height(12.dp))
@@ -802,31 +797,13 @@ private fun SearchCatalogScreen(
                         )
                     }
                     if (rowItems.size == 1) Spacer(Modifier.weight(1f))
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
                 }
+                Spacer(Modifier.height(12.dp))
             }
-            Spacer(Modifier.height(10.dp))
-            if (results.isEmpty()) {
-                EmptyCatalogPlaceholder("По этому запросу ничего не найдено.")
-            } else if (gridView) {
-                results.chunked(2).forEach { rowItems ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                        rowItems.forEach { exercise ->
-                            GridWorkoutCard(
-                                exercise = exercise,
-                                modifier = Modifier.weight(1f).aspectRatio(0.82f),
-                                onClick = { onOpenExercise(exercise.id) }
-                            )
-                        }
-                        if (rowItems.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                    Spacer(Modifier.height(12.dp))
-                }
-            } else {
-                results.forEach { exercise ->
-                    CatalogWorkoutRow(exercise) { onOpenExercise(exercise.id) }
-                    Spacer(Modifier.height(10.dp))
-                }
+        } else {
+            results.forEach { exercise ->
+                CatalogWorkoutRow(exercise) { onOpenExercise(exercise.id) }
+                Spacer(Modifier.height(10.dp))
             }
         }
         Spacer(Modifier.height(22.dp))
@@ -995,13 +972,11 @@ private fun ProfileOverviewScreen(
     favoriteCount: Int,
     streakDays: Int,
     isAdmin: Boolean,
+    roleLabel: String,
     onBack: () -> Unit,
     onOpenAdmin: () -> Unit,
-<<<<<<< HEAD
-=======
     onOpenTagAdmin: () -> Unit,
     onOpenFavorites: () -> Unit,
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
     onLogout: () -> Unit,
     onEditProfile: () -> Unit
 ) {
@@ -1030,8 +1005,6 @@ private fun ProfileOverviewScreen(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-<<<<<<< HEAD
-=======
                 AppText(profile.displayName, 18, FontWeight.Bold)
                 Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                     AppText("🔥 Серия: $streakDays дней", 13, FontWeight.SemiBold, color = Color(0xFF496900), modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
@@ -1053,7 +1026,6 @@ private fun ProfileOverviewScreen(
                     )
                 }
                 Spacer(Modifier.height(8.dp))
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
                 TextButton(onClick = { }) {
                     AppText("Изменить фотографию", 14, FontWeight.SemiBold, color = Color(0xFF496900))
                 }
@@ -1074,11 +1046,7 @@ private fun ProfileOverviewScreen(
         ) {
             Column(Modifier.padding(horizontal = 15.dp)) {
                 ProfileMenuRow(Icons.Outlined.PersonOutline, "Мой профиль", onEditProfile)
-<<<<<<< HEAD
-                ProfileMenuRow(Icons.Outlined.FavoriteBorder, "Моё избранное") { }
-=======
                 ProfileMenuRow(Icons.Outlined.FavoriteBorder, "Моё избранное", onOpenFavorites)
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
                 ProfileMenuRow(Icons.Filled.FitnessCenter, "Настройка тренировки") { }
                 ProfileMenuRow(Icons.Filled.Settings, "Общие настройки") { }
                 ProfileMenuRow(Icons.Filled.Language, "Язык") { }
@@ -1102,10 +1070,6 @@ private fun ProfileOverviewScreen(
                     Icon(Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
             }
-<<<<<<< HEAD
-            if (com.sportakus.auth.BuildConfig.DEBUG) {
-                AppText("Открыт предпросмотр админ-панели для debug-сборки", 10, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-=======
             Spacer(Modifier.height(9.dp))
             Surface(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).clickable(onClick = onOpenTagAdmin),
@@ -1121,7 +1085,6 @@ private fun ProfileOverviewScreen(
                     }
                     Icon(Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
             }
 
         }
@@ -1141,23 +1104,6 @@ private fun ProfileStat(icon: androidx.compose.ui.graphics.vector.ImageVector, v
 }
 
 @Composable
-<<<<<<< HEAD
-private fun ProfileEditScreen(profile: UserProfile, onBack: () -> Unit, onSave: (UserProfile) -> Unit) {
-    var fullName by rememberSaveable(profile.fullName, profile.login) { mutableStateOf(profile.fullName.ifBlank { profile.login }) }
-    var email by rememberSaveable(profile.email) { mutableStateOf(profile.email) }
-    var phoneDigits by rememberSaveable(profile.phone) { mutableStateOf(normalizeInternationalPhoneDigits(profile.phone)) }
-    var login by rememberSaveable(profile.login) { mutableStateOf(profile.login) }
-    var birthDate by rememberSaveable(profile.birthDate) { mutableStateOf(profile.birthDate) }
-    var height by rememberSaveable(profile.height) { mutableStateOf(profile.height) }
-    var weight by rememberSaveable(profile.weight) { mutableStateOf(profile.weight) }
-    var gender by rememberSaveable(profile.gender) { mutableStateOf(profileGenderForUi(profile.gender)) }
-    val changedProfile = profile.copy(
-        fullName = fullName.trim(), email = email.trim(),
-        phone = if (phoneDigits.isBlank()) "" else (formatPhoneForRegistrationApi(phoneDigits) ?: phoneDigits),
-        login = login.trim(), birthDate = birthDate.trim(), height = height.trim(),
-        weight = weight.trim(), gender = profileGenderForApi(gender)
-    )
-=======
 private fun ProfileEditScreen(
     profile: UserProfile,
     tags: List<WorkoutTag>,
@@ -1187,19 +1133,24 @@ private fun ProfileEditScreen(
     var requestInProgress by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 112.dp)) {
+    val emailChanged = newEmail.trim() != profile.email.trim()
+    val loginChanged = newLogin.trim() != profile.login.trim()
+    val nicknameChanged = newNickname.trim() != profile.nickname.trim()
+    val phoneChanged = newPhoneDigits != originalPhoneDigits
+    val weightChanged = weight.trim() != originalWeight
+    val heightChanged = height.trim() != originalHeight
+
+    Column(
+        Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp).padding(bottom = 112.dp)
+    ) {
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.size(42.dp)) {
                 Icon(Icons.Outlined.ArrowBack, contentDescription = "Назад", tint = MaterialTheme.colorScheme.onSurface)
             }
             AppText("Редактируемый профиль", 18, FontWeight.Bold, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
-<<<<<<< HEAD
-            IconButton(onClick = { onSave(changedProfile) }, modifier = Modifier.size(42.dp)) {
-                Icon(Icons.Filled.Check, contentDescription = "Сохранить", tint = Color(0xFF79B505))
-=======
             IconButton(
                 enabled = !saving,
                 onClick = {
@@ -1255,49 +1206,41 @@ private fun ProfileEditScreen(
             ) {
                 if (saving) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 else Icon(Icons.Filled.Check, contentDescription = "Сохранить", tint = Color(0xFF79B505))
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
             }
         }
         Spacer(Modifier.height(18.dp))
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(112.dp).clip(CircleShape).background(Color.Red))
-                TextButton(onClick = { }) {
-                    AppText("Изменить фотографию", 14, FontWeight.SemiBold, color = Color(0xFF496900))
-                }
+                TextButton(onClick = { }) { AppText("Изменить фотографию", 14, FontWeight.SemiBold, color = Color(0xFF496900)) }
             }
         }
         Spacer(Modifier.height(12.dp))
-        ProfileEditField("Полное имя", fullName, { fullName = it })
-        ProfileEditField("Почта", email, { email = it }, keyboardType = KeyboardType.Email)
-        ProfilePhoneEditField("Телефон", phoneDigits, { phoneDigits = normalizeInternationalPhoneDigits(it) })
-        ProfileEditField("Логин", login, { login = it })
-        ProfileEditField("День рождения", birthDate, { birthDate = it })
-        ProfileEditField("Рост", height, { height = it }, suffix = "см", keyboardType = KeyboardType.Number)
-        ProfileEditField("Вес", weight, { weight = it }, suffix = "кг", keyboardType = KeyboardType.Number)
-        ProfileEditRow(label = "Пол") {
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
-                listOf("Мужской", "Женский").forEach { option ->
-                    val selected = gender == option
-                    Surface(
-                        modifier = Modifier.weight(1f).height(42.dp).clickable { gender = option },
-                        shape = RoundedCornerShape(11.dp),
-                        color = if (selected) Color(0xFFE7F0D9) else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, if (selected) Color(0xFF79B505) else MaterialTheme.colorScheme.outline)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            AppText(
-                                option,
-                                13,
-                                FontWeight.SemiBold,
-                                color = if (selected) Color(0xFF496900) else MaterialTheme.colorScheme.onSurface
-                            )
+        ProfileEditField("Логин", newLogin, { newLogin = it })
+        ProfileEditField("Никнейм", newNickname, { newNickname = it })
+        ProfileEditField("Электронная почта", newEmail, { newEmail = it }, keyboardType = KeyboardType.Email)
+        if (emailChanged) {
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    enabled = !requestInProgress && newEmail.isNotBlank(),
+                    onClick = {
+                        requestInProgress = true
+                        feedback = null
+                        onRequestEmailCode(newEmail.trim()) { success, message ->
+                            requestInProgress = false
+                            if (success) {
+                                requestedEmail = newEmail.trim()
+                                emailCode = ""
+                                feedback = "Код отправлен на ${newEmail.trim()}. Он действует 15 минут."
+                            } else feedback = message
                         }
-                    }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF79B505))
+                ) {
+                    if (requestInProgress) CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                    else Text("Отправить код", color = Color.White)
                 }
             }
-<<<<<<< HEAD
-=======
             if (requestedEmail == newEmail.trim()) {
                 ProfileEditField("Код из письма", emailCode, { emailCode = it.filter(Char::isDigit).take(8) }, keyboardType = KeyboardType.Number)
             }
@@ -1360,36 +1303,21 @@ private fun ProfileEditScreen(
         }
         if (!feedback.isNullOrBlank()) {
             Text(feedback!!, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), color = if (feedback!!.startsWith("Код отправлен")) Color(0xFF496900) else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
->>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
         }
         Spacer(Modifier.height(24.dp))
     }
 }
 
-private fun profileGenderForUi(value: String): String = when (value.trim().lowercase()) {
-    "мужчина", "мужской", "male", "man", "m" -> "Мужской"
-    "женщина", "женский", "female", "woman", "f" -> "Женский"
-    else -> ""
-}
-
-// Keep the same values used by the onboarding flow when sending the profile to the API.
-private fun profileGenderForApi(value: String): String = when (value) {
-    "Мужской" -> "Мужчина"
-    "Женский" -> "Женщина"
-    else -> ""
-}
-
 @Composable
-private fun ProfilePhoneEditField(label: String, digits: String, onValueChange: (String) -> Unit) {
+private fun ProfileReadOnlyField(label: String, value: String, suffix: String = "") {
     ProfileEditRow(label = label) {
-        BasicTextField(
-            value = digits,
-            onValueChange = onValueChange,
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-            visualTransformation = InternationalPhoneVisualTransformation,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.End)
+        val displayValue = if (value.isBlank()) "Не указано" else value
+        AppText(
+            if (suffix.isNotBlank() && value.isNotBlank()) "$displayValue $suffix" else displayValue,
+            13,
+            color = if (value.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.End,
+            maxLines = 2
         )
     }
 }
@@ -1410,10 +1338,62 @@ private fun ProfileEditField(
                 modifier = Modifier.weight(1f),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                visualTransformation = VisualTransformation.None,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.End)
             )
             if (suffix.isNotBlank()) {
                 AppText(" $suffix", 13, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfilePhoneEditField(value: String, onValueChange: (String) -> Unit) {
+    ProfileEditRow(label = "Телефон") {
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            visualTransformation = InternationalPhoneVisualTransformation,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.End
+            )
+        )
+    }
+}
+
+@Composable
+private fun ProfilePasswordField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    visible: Boolean,
+    onToggleVisibility: () -> Unit,
+    onCancel: () -> Unit
+) {
+    ProfileEditRow(label = "Новый пароль") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = if (visible) KeyboardType.Text else KeyboardType.Password),
+                visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.End)
+            )
+            IconButton(onClick = onToggleVisibility, modifier = Modifier.size(36.dp)) {
+                Icon(
+                    if (visible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                    contentDescription = if (visible) "Скрыть пароль" else "Показать пароль",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            IconButton(onClick = onCancel, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Filled.Close, contentDescription = "Отменить смену пароля", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
