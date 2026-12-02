@@ -1,5 +1,10 @@
 package com.sportakus.auth.ui
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -32,9 +37,20 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import com.sportakus.auth.data.api.UserProfile
 import com.sportakus.auth.data.api.ProfileUpdateRequest
+import com.sportakus.auth.data.api.ProfileUpdateRequest
+import com.sportakus.auth.data.api.Partner
+import com.sportakus.auth.data.api.WorkoutTag
+import com.sportakus.auth.data.api.TaskExerciseDetails
+import com.airbnb.lottie.compose.LottieAnimation
+import com.airbnb.lottie.compose.LottieCompositionSpec
+import com.airbnb.lottie.compose.LottieConstants
+import com.airbnb.lottie.compose.animateLottieCompositionAsState
+import com.airbnb.lottie.compose.rememberLottieComposition
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -52,7 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Temporary frontend model. Replace its in-memory source with the workout API when the DB endpoints are ready. */
+/** UI model mapped from a server task, its exercise composition and associated tag IDs. */
 data class WorkoutExercise(
     val id: String,
     val title: String,
@@ -67,7 +83,10 @@ data class WorkoutExercise(
     val steps: String,
     val published: Boolean = true,
     val intensity: String = "",
-    val category: String = "Кардио"
+    val category: String = "Кардио",
+    val tags: List<String> = emptyList(),
+    val coverImage: String = "",
+    val exerciseDetails: List<TaskExerciseDetails> = emptyList()
 )
 
 fun demoWorkoutExercises(): List<WorkoutExercise> = listOf(
@@ -145,13 +164,24 @@ fun demoWorkoutExercises(): List<WorkoutExercise> = listOf(
     )
 )
 
-private enum class MainTab { HOME, SEARCH, ACTIVITY, PROFILE }
+private enum class MainTab { HOME, SEARCH, SHOP, PROFILE, FAVORITES }
 
 @Composable
 fun MainAppScreen(
     username: String,
     profile: UserProfile,
+    profileTags: List<WorkoutTag> = emptyList(),
+    recommendedTagIds: Set<Int> = emptySet(),
+    excludedTagIds: Set<Int> = emptySet(),
     exercises: List<WorkoutExercise>,
+    workoutCatalogLoading: Boolean = false,
+    workoutCatalogError: String? = null,
+    favoriteExerciseIds: Set<String>,
+    startOnShop: Boolean = false,
+    coinBalanceHistory: List<Int>,
+    streakDays: Int,
+    shopProducts: List<ShopProduct>,
+    partners: List<Partner>,
     isAdmin: Boolean,
     roleLabel: String,
     activeWorkoutTitle: String?,
@@ -160,16 +190,31 @@ fun MainAppScreen(
     onToggleWorkoutPause: () -> Unit,
     onFinishWorkout: () -> Unit,
     onOpenExercise: (String) -> Unit,
+    onToggleFavorite: (String) -> Unit,
     onOpenAdmin: () -> Unit,
     onOpenPartners: () -> Unit,
     onAddPartner: () -> Unit,
     onLogout: () -> Unit,
     onRequestEmailCode: (String, (Boolean, String) -> Unit) -> Unit,
     onProfileSave: (ProfileUpdateRequest, (Boolean, String) -> Unit) -> Unit
+    onOpenTagAdmin: () -> Unit,
+    onOpenPartners: () -> Unit,
+    onAddPartner: () -> Unit,
+    onOpenShop: () -> Unit,
+    onConsumeStartOnShop: () -> Unit,
+    onSaveShopProduct: (ShopProduct) -> Unit,
+    onDeleteShopProduct: (ShopProduct) -> Unit,
+    onToggleShopProductVisibility: (ShopProduct) -> Unit,
+    onLogout: () -> Unit,
+    onRequestEmailCode: (String, (Boolean, String) -> Unit) -> Unit,
+    onProfileSave: (ProfileUpdateRequest, Set<Int>, Set<Int>, (Boolean, String) -> Unit) -> Unit
 ) {
-    var tab by rememberSaveable { mutableStateOf(MainTab.HOME) }
+    var tab by rememberSaveable { mutableStateOf(if (startOnShop) MainTab.SHOP else MainTab.HOME) }
     var profileEditorOpen by rememberSaveable { mutableStateOf(false) }
     var quickStartOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (startOnShop) onConsumeStartOnShop()
+    }
     LaunchedEffect(activeWorkoutTitle) {
         if (!activeWorkoutTitle.isNullOrBlank()) tab = MainTab.HOME
     }
@@ -199,31 +244,57 @@ fun MainAppScreen(
             MainTab.HOME -> HomeDashboardScreen(
                 username = username,
                 profile = profile,
+                coinBalanceHistory = coinBalanceHistory,
                 activeWorkoutTitle = activeWorkoutTitle,
                 activeWorkoutSeconds = activeWorkoutSeconds,
                 activeWorkoutPaused = activeWorkoutPaused,
                 onToggleWorkoutPause = onToggleWorkoutPause,
                 onFinishWorkout = onFinishWorkout,
                 exercises = exercises.filter { it.published },
+                catalogLoading = workoutCatalogLoading,
+                catalogError = workoutCatalogError,
                 onSeeAll = { tab = MainTab.SEARCH },
                 onOpenExercise = onOpenExercise,
                 onProfile = { tab = MainTab.PROFILE }
             )
             MainTab.SEARCH -> SearchCatalogScreen(
                 exercises = exercises.filter { it.published },
+                catalogLoading = workoutCatalogLoading,
+                catalogError = workoutCatalogError,
                 recentSearches = recentSearches,
                 onSearchSubmitted = recordSearch,
                 onOpenExercise = onOpenExercise,
                 onBack = { tab = MainTab.HOME }
             )
-            MainTab.ACTIVITY -> ActivityOverviewScreen(profile = profile)
+            MainTab.SHOP -> ShopScreen(
+                products = shopProducts,
+                partners = partners,
+                isAdmin = isAdmin,
+                onOpenPartners = onOpenPartners,
+                onAddPartner = onAddPartner,
+                onSaveProduct = onSaveShopProduct,
+                onDeleteProduct = onDeleteShopProduct,
+                onToggleProductVisibility = onToggleShopProductVisibility
+            )
+            MainTab.FAVORITES -> FavoriteWorkoutsScreen(
+                exercises = exercises.filter { it.id in favoriteExerciseIds },
+                onBack = { tab = MainTab.PROFILE },
+                onOpenExercise = onOpenExercise,
+                onRemoveFavorite = onToggleFavorite
+            )
             MainTab.PROFILE -> if (profileEditorOpen) {
                 ProfileEditScreen(
                     profile = profile,
+                    tags = profileTags,
+                    initialRecommendedTagIds = recommendedTagIds,
+                    initialExcludedTagIds = excludedTagIds,
                     onBack = { profileEditorOpen = false },
                     onRequestEmailCode = onRequestEmailCode,
                     onSave = { update, completed ->
                         onProfileSave(update) { saved, message ->
+                    onRequestEmailCode = onRequestEmailCode,
+                    onSave = { update, recommended, excluded, completed ->
+                        onProfileSave(update, recommended, excluded) { saved, message ->
                             if (saved) profileEditorOpen = false
                             completed(saved, message)
                         }
@@ -232,12 +303,16 @@ fun MainAppScreen(
             } else {
                 ProfileOverviewScreen(
                     profile = profile,
+                    favoriteCount = favoriteExerciseIds.size,
+                    streakDays = streakDays,
                     isAdmin = isAdmin,
                     roleLabel = roleLabel,
                     onBack = { tab = MainTab.HOME },
                     onOpenAdmin = onOpenAdmin,
                     onOpenPartners = onOpenPartners,
                     onAddPartner = onAddPartner,
+                    onOpenTagAdmin = onOpenTagAdmin,
+                    onOpenFavorites = { tab = MainTab.FAVORITES },
                     onLogout = onLogout,
                     onEditProfile = { profileEditorOpen = true }
                 )
@@ -247,7 +322,10 @@ fun MainAppScreen(
         // The dock floats above scrollable content, just like the supplied design.
         MainBottomBar(
             selected = tab,
-            onSelect = { tab = it },
+            onSelect = {
+                tab = it
+                if (it == MainTab.SHOP) onOpenShop()
+            },
             onQuickStart = { quickStartOpen = true },
             modifier = Modifier.align(Alignment.BottomCenter)
         )
@@ -269,12 +347,15 @@ fun MainAppScreen(
 private fun HomeDashboardScreen(
     username: String,
     profile: UserProfile,
+    coinBalanceHistory: List<Int>,
     activeWorkoutTitle: String?,
     activeWorkoutSeconds: Int,
     activeWorkoutPaused: Boolean,
     onToggleWorkoutPause: () -> Unit,
     onFinishWorkout: () -> Unit,
     exercises: List<WorkoutExercise>,
+    catalogLoading: Boolean,
+    catalogError: String?,
     onSeeAll: () -> Unit,
     onOpenExercise: (String) -> Unit,
     onProfile: () -> Unit
@@ -349,12 +430,12 @@ private fun HomeDashboardScreen(
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
         Spacer(Modifier.height(24.dp))
-        AppText("Недавние действия", 19, FontWeight.Bold)
+        AppText("Динамика баланса СпортКоинов", 19, FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
-        if (profile.activityValues.isEmpty()) {
-            EmptyActivityChart("Данные активности появятся после завершённых тренировок.")
+        if (coinBalanceHistory.isEmpty()) {
+            EmptyActivityChart("История баланса появится после получения данных о коинах с сервера.")
         } else {
-            ActivityLineChart(Modifier.fillMaxWidth().height(150.dp), profile.activityValues)
+            CoinBalanceLineChart(Modifier.fillMaxWidth().height(150.dp), coinBalanceHistory)
         }
         Spacer(Modifier.height(14.dp))
         Surface(
@@ -378,7 +459,13 @@ private fun HomeDashboardScreen(
         }
         Spacer(Modifier.height(5.dp))
         if (exercises.isEmpty()) {
-            EmptyCatalogPlaceholder("Каталог тренировок пока пуст.")
+            EmptyCatalogPlaceholder(
+                when {
+                    catalogLoading -> "Загружаем тренировки с сервера…"
+                    !catalogError.isNullOrBlank() -> catalogError
+                    else -> "На сервере пока нет доступных тренировок."
+                }
+            )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 val featured = exercises
@@ -432,6 +519,39 @@ private fun EmptyActivityChart(message: String) {
     ) {
         Box(contentAlignment = Alignment.Center) {
             AppText(message, 12, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(20.dp), textAlign = TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+private fun CoinBalanceLineChart(modifier: Modifier = Modifier, values: List<Int>) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        listOf(0.18f, 0.5f, 0.82f).forEach { fraction ->
+            drawLine(Color(0xFFE6EBDD), Offset(0f, h * fraction), Offset(w, h * fraction), 1.dp.toPx())
+        }
+        if (values.isEmpty()) return@Canvas
+        val minValue = values.minOrNull() ?: 0
+        val maxValue = values.maxOrNull() ?: minValue
+        val range = (maxValue - minValue).coerceAtLeast(1)
+        val points = values.mapIndexed { index, value ->
+            val x = if (values.size == 1) w / 2f else w * index / (values.size - 1).toFloat()
+            val y = h - ((value - minValue).toFloat() / range) * h * 0.72f - h * 0.14f
+            Offset(x, y)
+        }
+        if (points.size == 1) {
+            drawCircle(Color(0xFF79B900), 5.dp.toPx(), points.first())
+        } else {
+            val path = Path().apply {
+                moveTo(points.first().x, points.first().y)
+                points.drop(1).forEach { lineTo(it.x, it.y) }
+            }
+            drawPath(path, Color(0xFF79B900), style = Stroke(width = 2.7.dp.toPx(), cap = StrokeCap.Round))
+            val latest = points.last()
+            drawLine(Color(0xFF79B900).copy(alpha = .55f), Offset(latest.x, latest.y + 7.dp.toPx()), Offset(latest.x, h), 1.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
+            drawCircle(Color.White, 10.dp.toPx(), latest)
+            drawCircle(Color(0xFF79B900), 7.dp.toPx(), latest)
         }
     }
 }
@@ -514,8 +634,19 @@ private fun FeaturedWorkoutCard(
             .padding(16.dp),
         contentAlignment = Alignment.BottomStart
     ) {
+        if (exercise.exerciseDetails.isNotEmpty()) {
+            ExerciseAnimationImage(
+                exercise.exerciseDetails.first().animation,
+                Modifier.align(Alignment.TopEnd).size(width = 76.dp, height = 64.dp)
+            )
+        } else {
+            RunnerIconBadge(Modifier.align(Alignment.TopEnd).size(64.dp))
+        }
         Column {
             AppText(exercise.title, 18, FontWeight.Bold, color = Color.White, maxLines = 1)
+            if (exercise.tags.isNotEmpty()) {
+                AppText(exercise.tags.take(2).joinToString(" · "), 10, color = Color.White.copy(alpha = .92f), maxLines = 1)
+            }
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AppText("✦ ${exercise.coins}", 12, FontWeight.SemiBold, color = Color(0xFF32E4E4))
@@ -531,6 +662,8 @@ private fun FeaturedWorkoutCard(
 @Composable
 private fun SearchCatalogScreen(
     exercises: List<WorkoutExercise>,
+    catalogLoading: Boolean,
+    catalogError: String?,
     recentSearches: List<String>,
     onSearchSubmitted: (String) -> Unit,
     onOpenExercise: (String) -> Unit,
@@ -545,7 +678,8 @@ private fun SearchCatalogScreen(
         query.isBlank() ||
             exercise.title.contains(query, ignoreCase = true) ||
             exercise.shortDescription.contains(query, ignoreCase = true) ||
-            exercise.description.contains(query, ignoreCase = true)
+            exercise.description.contains(query, ignoreCase = true) ||
+            exercise.tags.any { it.contains(query, ignoreCase = true) }
     }
     val results = when (selectedFilter) {
         "Время" -> matching.sortedWith(compareBy<WorkoutExercise>({ it.durationMinutes <= 0 }, { it.durationMinutes }))
@@ -656,8 +790,12 @@ private fun SearchCatalogScreen(
         Spacer(Modifier.height(12.dp))
         if (results.isEmpty()) {
             EmptyCatalogPlaceholder(
-                if (query.isBlank()) "Тренировки появятся, когда будут доступны в каталоге."
-                else "По этому запросу ничего не найдено."
+                when {
+                    catalogLoading -> "Загружаем тренировки с сервера…"
+                    !catalogError.isNullOrBlank() -> catalogError
+                    query.isBlank() -> "На сервере пока нет доступных тренировок."
+                    else -> "По этому запросу ничего не найдено."
+                }
             )
         } else if (gridView) {
             results.chunked(2).forEach { rowItems ->
@@ -668,6 +806,24 @@ private fun SearchCatalogScreen(
                             modifier = Modifier.weight(1f).aspectRatio(0.82f),
                             onClick = { onOpenExercise(exercise.id) }
                         )
+                    }
+                    if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            if (results.isEmpty()) {
+                EmptyCatalogPlaceholder("По этому запросу ничего не найдено.")
+            } else if (gridView) {
+                results.chunked(2).forEach { rowItems ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                        rowItems.forEach { exercise ->
+                            GridWorkoutCard(
+                                exercise = exercise,
+                                modifier = Modifier.weight(1f).aspectRatio(0.82f),
+                                onClick = { onOpenExercise(exercise.id) }
+                            )
+                        }
+                        if (rowItems.size == 1) Spacer(Modifier.weight(1f))
                     }
                     if (rowItems.size == 1) Spacer(Modifier.weight(1f))
                 }
@@ -684,22 +840,63 @@ private fun SearchCatalogScreen(
 }
 
 @Composable
+private fun WorkoutTagBadges(
+    tags: List<String>,
+    modifier: Modifier = Modifier,
+    maxCount: Int = 3,
+    dark: Boolean = false
+) {
+    if (tags.isEmpty()) return
+    Row(
+        modifier = modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        tags.take(maxCount).forEach { tag ->
+            Surface(
+                shape = RoundedCornerShape(30.dp),
+                color = if (dark) Color.White.copy(alpha = .18f) else Color(0xFFEAF2DD)
+            ) {
+                AppText(
+                    tag,
+                    10,
+                    FontWeight.Medium,
+                    color = if (dark) Color.White else Color(0xFF496900),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    maxLines = 1
+                )
+            }
+        }
+        if (tags.size > maxCount) {
+            AppText("+${tags.size - maxCount}", 10, FontWeight.SemiBold, color = if (dark) Color.White else Color(0xFF496900))
+        }
+    }
+}
+
+@Composable
 private fun CatalogWorkoutRow(exercise: WorkoutExercise, onClick: () -> Unit) {
     Surface(
-        modifier = Modifier.fillMaxWidth().height(140.dp).clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().height(164.dp).clickable(onClick = onClick),
         shape = RoundedCornerShape(17.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.2.dp, Color(0xFF496900))
     ) {
         Row(Modifier.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
-            // The red block is a deliberate visual placeholder; exercise imagery is not fabricated.
-            Box(
-                Modifier.size(104.dp).clip(RoundedCornerShape(13.dp)).background(Color.Red)
-            )
+            Box(Modifier.size(104.dp, 140.dp).clip(RoundedCornerShape(13.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                if (exercise.exerciseDetails.isNotEmpty()) {
+                    ExerciseAnimationImage(exercise.exerciseDetails.first().animation, Modifier.fillMaxSize())
+                } else {
+                    RunnerIconBadge(Modifier.fillMaxSize())
+                }
+            }
             Column(Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp, top = 7.dp, bottom = 3.dp)) {
                 AppText(exercise.title, 16, FontWeight.Bold, maxLines = 2)
                 Spacer(Modifier.height(5.dp))
-                AppText("✦ ${exercise.coins}", 14, FontWeight.Medium, color = Color(0xFF00BBD4))
+                if (exercise.coins > 0) AppText("✦ ${exercise.coins}", 14, FontWeight.Medium, color = Color(0xFF00BBD4))
+                if (exercise.tags.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    WorkoutTagBadges(exercise.tags, maxCount = 3)
+                }
                 Spacer(Modifier.weight(1f))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Timer, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
@@ -734,7 +931,18 @@ private fun GridWorkoutCard(exercise: WorkoutExercise, modifier: Modifier = Modi
         ) {
             AppText("✦ ${exercise.coins}", 13, FontWeight.SemiBold, color = Color(0xFF00BBD4), modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
         }
+        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+            if (exercise.exerciseDetails.isNotEmpty()) {
+                ExerciseAnimationImage(exercise.exerciseDetails.first().animation, Modifier.fillMaxWidth().height(82.dp))
+            } else {
+                RunnerIconBadge(Modifier.fillMaxWidth().height(82.dp))
+            }
+        }
         Column(Modifier.align(Alignment.BottomStart).padding(start = 7.dp, bottom = 5.dp)) {
+            if (exercise.tags.isNotEmpty()) {
+                WorkoutTagBadges(exercise.tags, maxCount = 2, dark = true)
+                Spacer(Modifier.height(5.dp))
+            }
             AppText(exercise.title, 15, FontWeight.Bold, color = Color.White, maxLines = 2)
             Spacer(Modifier.height(5.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -790,12 +998,16 @@ private fun StatCard(value: String, label: String, modifier: Modifier = Modifier
 @Composable
 private fun ProfileOverviewScreen(
     profile: UserProfile,
+    favoriteCount: Int,
+    streakDays: Int,
     isAdmin: Boolean,
     roleLabel: String,
     onBack: () -> Unit,
     onOpenAdmin: () -> Unit,
     onOpenPartners: () -> Unit,
     onAddPartner: () -> Unit,
+    onOpenTagAdmin: () -> Unit,
+    onOpenFavorites: () -> Unit,
     onLogout: () -> Unit,
     onEditProfile: () -> Unit
 ) {
@@ -825,6 +1037,10 @@ private fun ProfileOverviewScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 AppText(profile.displayName, 18, FontWeight.Bold)
+                AppText(profile.displayName, 18, FontWeight.Bold)
+                Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                    AppText("🔥 Серия: $streakDays дней", 13, FontWeight.SemiBold, color = Color(0xFF496900), modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                }
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = if (isAdmin) Color(0xFFE8F2D8) else MaterialTheme.colorScheme.surfaceVariant
@@ -850,7 +1066,7 @@ private fun ProfileOverviewScreen(
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             ProfileStat(Icons.Filled.DirectionsRun, profile.totalWorkouts.toString(), Color(0xFF496900))
-            ProfileStat(Icons.Filled.Favorite, profile.favoriteCount.toString(), Color(0xFFEF3340))
+            ProfileStat(Icons.Filled.Favorite, favoriteCount.toString(), Color(0xFFEF3340))
             ProfileStat(Icons.Filled.AutoAwesome, profile.sportCoins.toString(), Color(0xFF00BBD4))
         }
         Spacer(Modifier.height(22.dp))
@@ -863,7 +1079,7 @@ private fun ProfileOverviewScreen(
             Column(Modifier.padding(horizontal = 15.dp)) {
                 ProfileMenuRow(Icons.Outlined.PersonOutline, "Мой профиль", onEditProfile)
                 ProfileMenuRow(Icons.Filled.Business, "Партнёры", onOpenPartners)
-                ProfileMenuRow(Icons.Outlined.FavoriteBorder, "Моё избранное") { }
+                ProfileMenuRow(Icons.Outlined.FavoriteBorder, "Моё избранное", onOpenFavorites)
                 ProfileMenuRow(Icons.Filled.FitnessCenter, "Настройка тренировки") { }
                 ProfileMenuRow(Icons.Filled.Settings, "Общие настройки") { }
                 ProfileMenuRow(Icons.Filled.Language, "Язык") { }
@@ -879,10 +1095,10 @@ private fun ProfileOverviewScreen(
                 shape = RoundedCornerShape(15.dp)
             ) {
                 Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.AdminPanelSettings, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Icon(Icons.Filled.FitnessCenter, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        AppText("Управление упражнениями", 15, FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        AppText("Добавление, редактирование и удаление", 11, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        AppText("Задания и упражнения", 15, FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        AppText("Серверный каталог: задания, упражнения, теги и состав", 11, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     }
                     Icon(Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
@@ -902,7 +1118,23 @@ private fun ProfileOverviewScreen(
                     }
                     Icon(Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            Spacer(Modifier.height(9.dp))
+            Surface(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).clickable(onClick = onOpenTagAdmin),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                shape = RoundedCornerShape(15.dp)
+            ) {
+                Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.LocalOffer, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        AppText("Управление тегами", 15, FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        AppText("Создание, редактирование и удаление тегов", 11, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                    Icon(Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
             }
+
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -925,6 +1157,14 @@ private fun ProfileEditScreen(
     onBack: () -> Unit,
     onRequestEmailCode: (String, (Boolean, String) -> Unit) -> Unit,
     onSave: (ProfileUpdateRequest, (Boolean, String) -> Unit) -> Unit
+private fun ProfileEditScreen(
+    profile: UserProfile,
+    tags: List<WorkoutTag>,
+    initialRecommendedTagIds: Set<Int>,
+    initialExcludedTagIds: Set<Int>,
+    onBack: () -> Unit,
+    onRequestEmailCode: (String, (Boolean, String) -> Unit) -> Unit,
+    onSave: (ProfileUpdateRequest, Set<Int>, Set<Int>, (Boolean, String) -> Unit) -> Unit
 ) {
     var newLogin by rememberSaveable(profile.login) { mutableStateOf(profile.login) }
     var newNickname by rememberSaveable(profile.nickname) { mutableStateOf(profile.nickname) }
@@ -938,6 +1178,9 @@ private fun ProfileEditScreen(
     val originalHeight = profile.height.toDoubleOrNull()?.toInt()?.toString() ?: profile.height.trim()
     var weight by rememberSaveable(profile.weight) { mutableStateOf(originalWeight) }
     var height by rememberSaveable(profile.height) { mutableStateOf(originalHeight) }
+    var goal by rememberSaveable(profile.goal) { mutableStateOf(profile.goal) }
+    var selectedRecommended by remember(profile.login, initialRecommendedTagIds) { mutableStateOf(initialRecommendedTagIds) }
+    var selectedExcluded by remember(profile.login, initialExcludedTagIds) { mutableStateOf(initialExcludedTagIds) }
     var emailCode by rememberSaveable { mutableStateOf("") }
     var requestedEmail by rememberSaveable { mutableStateOf("") }
     var requestInProgress by remember { mutableStateOf(false) }
@@ -985,8 +1228,8 @@ private fun ProfileEditScreen(
                         emailChanged && newEmail.isNotBlank() && emailCode.isBlank() -> "Введите код из письма для подтверждения новой почты."
                         phoneChanged && newPhoneDigits.isNotBlank() && (formattedPhoneForApi == null || !phonePattern.matches(formattedPhoneForApi)) -> "Телефон должен быть в формате +7 (999) 999-99-99."
                         !passwordValid -> "Новый пароль должен содержать не менее 8 символов, заглавную и строчную буквы, цифру и специальный символ."
-                        weightChanged && weight.isNotBlank() && (weightValue == null || weightValue !in 0..700) -> "Вес должен быть целым числом от 0 до 700."
-                        heightChanged && height.isNotBlank() && (heightValue == null || heightValue !in 0..300) -> "Рост должен быть целым числом от 0 до 300."
+                        weightChanged && (weightValue == null || weightValue !in 0..700) -> "Вес должен быть целым числом от 0 до 700."
+                        heightChanged && (heightValue == null || heightValue !in 0..300) -> "Рост должен быть целым числом от 0 до 300."
                         else -> null
                     }
                     if (validation != null) {
@@ -1002,9 +1245,10 @@ private fun ProfileEditScreen(
                             newPhone = formattedPhoneForApi.takeIf { phoneChanged && newPhoneDigits.isNotEmpty() },
                             newPassword = newPassword.takeIf { passwordChangeExpanded && it.isNotEmpty() },
                             weight = weightValue.takeIf { weightChanged },
-                            height = heightValue.takeIf { heightChanged }
+                            height = heightValue.takeIf { heightChanged },
+                            goal = goal.trim().takeIf { it != profile.goal.trim() } ?: if (goal.isBlank() && profile.goal.isNotBlank()) "" else null
                         )
-                        onSave(update) { saved, message ->
+                        onSave(update, selectedRecommended, selectedExcluded) { saved, message ->
                             saving = false
                             feedback = message
                             if (saved) onBack()
@@ -1050,6 +1294,11 @@ private fun ProfileEditScreen(
                     else Text("Отправить код", color = Color.White)
                 }
             }
+<<<<<<< HEAD
+=======
+<<<<<<< HEAD
+=======
+>>>>>>> 0ca0e55 (Добавлены теги, тренировки с сервера)
             if (requestedEmail == newEmail.trim()) {
                 ProfileEditField("Код из письма", emailCode, { emailCode = it.filter(Char::isDigit).take(8) }, keyboardType = KeyboardType.Number)
             }
@@ -1084,6 +1333,39 @@ private fun ProfileEditScreen(
         ProfileReadOnlyField("Пол", profile.gender)
         if (!feedback.isNullOrBlank()) {
             Text(feedback!!, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), color = if (feedback!!.startsWith("Код отправлен")) Color(0xFF496900) else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        ProfileEditField("Цель", goal, { goal = it }, suffix = "")
+        ProfileReadOnlyField("Пол", profile.gender)
+        Spacer(Modifier.height(12.dp))
+        Text("Рекомендуемые теги", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        tags.forEach { tag ->
+            Row(Modifier.fillMaxWidth().clickable {
+                selectedRecommended = if (tag.id in selectedRecommended) selectedRecommended - tag.id else selectedRecommended + tag.id
+                if (tag.id in selectedExcluded) selectedExcluded = selectedExcluded - tag.id
+            }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = tag.id in selectedRecommended, onCheckedChange = { checked ->
+                    selectedRecommended = if (checked) selectedRecommended + tag.id else selectedRecommended - tag.id
+                    if (checked) selectedExcluded = selectedExcluded - tag.id
+                })
+                Text(tag.name)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("Исключаемые теги", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        tags.forEach { tag ->
+            Row(Modifier.fillMaxWidth().clickable {
+                selectedExcluded = if (tag.id in selectedExcluded) selectedExcluded - tag.id else selectedExcluded + tag.id
+                if (tag.id in selectedRecommended) selectedRecommended = selectedRecommended - tag.id
+            }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = tag.id in selectedExcluded, onCheckedChange = { checked ->
+                    selectedExcluded = if (checked) selectedExcluded + tag.id else selectedExcluded - tag.id
+                    if (checked) selectedRecommended = selectedRecommended - tag.id
+                })
+                Text(tag.name)
+            }
+        }
+        if (!feedback.isNullOrBlank()) {
+            Text(feedback!!, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), color = if (feedback!!.startsWith("Код отправлен")) Color(0xFF496900) else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+>>>>>>> 0ca0e55 (Добавлены теги, тренировки с сервера)
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -1241,8 +1523,8 @@ private fun MainBottomBar(
                 BottomBarItem(Icons.Outlined.Home, "Главная", selected == MainTab.HOME) { onSelect(MainTab.HOME) }
                 BottomBarItem(Icons.Outlined.Search, "Поиск", selected == MainTab.SEARCH) { onSelect(MainTab.SEARCH) }
                 Spacer(Modifier.width(62.dp))
-                BottomBarItem(Icons.Outlined.Description, "Активность", selected == MainTab.ACTIVITY) { onSelect(MainTab.ACTIVITY) }
-                BottomBarItem(Icons.Outlined.PersonOutline, "Профиль", selected == MainTab.PROFILE) { onSelect(MainTab.PROFILE) }
+                BottomBarItem(Icons.Filled.ShoppingBasket, "Магазин", selected == MainTab.SHOP) { onSelect(MainTab.SHOP) }
+                BottomBarItem(Icons.Outlined.PersonOutline, "Профиль", selected == MainTab.PROFILE || selected == MainTab.FAVORITES) { onSelect(MainTab.PROFILE) }
             }
         }
         Box(
@@ -1317,9 +1599,14 @@ private fun QuickStartWorkoutDialog(
 }
 
 @Composable
-fun WorkoutDetailScreen(exercise: WorkoutExercise, onBack: () -> Unit, onStart: () -> Unit) {
+fun WorkoutDetailScreen(
+    exercise: WorkoutExercise,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onBack: () -> Unit,
+    onStart: () -> Unit
+) {
     var activeSection by rememberSaveable(exercise.id) { mutableStateOf("Описание") }
-    var isFavorite by rememberSaveable(exercise.id) { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
@@ -1330,7 +1617,34 @@ fun WorkoutDetailScreen(exercise: WorkoutExercise, onBack: () -> Unit, onStart: 
             ) {
                 Box(Modifier.align(Alignment.Center).offset(y = (-10).dp).size(190.dp).clip(CircleShape).background(Color(0xFF3E6500)), contentAlignment = Alignment.Center) {
                     Box(Modifier.size(142.dp).clip(CircleShape).background(Color(0xFF5B8500)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.DirectionsRun, null, tint = Color.White, modifier = Modifier.size(72.dp))
+                        // The running-man animation is intentionally shown for every workout,
+                        // not only for a task whose title contains a running keyword.
+                        val appContext = LocalContext.current
+                            val hasAnimationAsset = remember(appContext) {
+                                appContext.assets.list("")?.contains("running_animation.json") == true
+                            }
+                            if (hasAnimationAsset) {
+                                val composition by rememberLottieComposition(
+                                    LottieCompositionSpec.Asset("running_animation.json"),
+                                    imageAssetsFolder = "running_animation_images"
+                                )
+                                val progress by animateLottieCompositionAsState(
+                                    composition = composition,
+                                    iterations = LottieConstants.IterateForever
+                                )
+                                if (composition != null) {
+                                    LottieAnimation(
+                                        composition = composition,
+                                        progress = { progress },
+                                        modifier = Modifier.fillMaxSize().padding(12.dp),
+                                        contentScale = ContentScale.Fit
+                                    )
+                                } else {
+                                    AnimatedRunnerIcon(Color.White, 72.dp)
+                                }
+                            } else {
+                                AnimatedRunnerIcon(Color.White, 72.dp)
+                            }
                     }
                 }
                 Row(
@@ -1347,6 +1661,14 @@ fun WorkoutDetailScreen(exercise: WorkoutExercise, onBack: () -> Unit, onStart: 
                     AppText("✦ ${exercise.coins}", 24, FontWeight.Bold, color = Color(0xFF00C4E0))
                     AppText(exercise.title, 25, FontWeight.Bold, color = Color.White, maxLines = 2)
                 }
+            }
+
+            if (exercise.tags.isNotEmpty()) {
+                WorkoutTagBadges(
+                    tags = exercise.tags,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                    maxCount = 8
+                )
             }
 
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1373,6 +1695,13 @@ fun WorkoutDetailScreen(exercise: WorkoutExercise, onBack: () -> Unit, onStart: 
                         AppText(exercise.description, 15, color = MaterialTheme.colorScheme.onSurface)
                         Spacer(Modifier.height(18.dp))
                         RewardPanel(exercise.coins)
+                        if (exercise.exerciseDetails.isNotEmpty()) {
+                            Spacer(Modifier.height(18.dp))
+                            AppText("Анимации упражнений", 19, FontWeight.Bold)
+                            exercise.exerciseDetails.forEach { detail ->
+                                TaskExerciseAnimationCard(detail)
+                            }
+                        }
                         Spacer(Modifier.height(20.dp))
                         AppText("Инструкция", 19, FontWeight.Bold)
                         exercise.steps.lines().filter { it.isNotBlank() }.forEachIndexed { index, step ->
@@ -1388,6 +1717,10 @@ fun WorkoutDetailScreen(exercise: WorkoutExercise, onBack: () -> Unit, onStart: 
                         }
                     }
                     "Инструкция" -> {
+                        if (exercise.exerciseDetails.isNotEmpty()) {
+                            exercise.exerciseDetails.forEach { detail -> TaskExerciseAnimationCard(detail) }
+                            Spacer(Modifier.height(12.dp))
+                        }
                         exercise.steps.lines().filter { it.isNotBlank() }.forEachIndexed { index, step ->
                             DetailStep(index + 1, step.substringBefore('|'), step.substringAfter('|', ""))
                         }
@@ -1416,7 +1749,7 @@ fun WorkoutDetailScreen(exercise: WorkoutExercise, onBack: () -> Unit, onStart: 
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                modifier = Modifier.size(58.dp).clickable { isFavorite = !isFavorite },
+                modifier = Modifier.size(58.dp).clickable(onClick = onToggleFavorite),
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -1441,6 +1774,73 @@ fun WorkoutDetailScreen(exercise: WorkoutExercise, onBack: () -> Unit, onStart: 
             }
         }
     }
+}
+
+@Composable
+private fun TaskExerciseAnimationCard(detail: TaskExerciseDetails) {
+    androidx.compose.material3.Card(
+        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            ExerciseAnimationImage(detail.animation)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                AppText(detail.name, 14, FontWeight.SemiBold)
+                AppText("Повторений: ${detail.repeats}", 12, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (detail.description.isNotBlank()) AppText(detail.description, 12, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ExerciseAnimationImage(url: String, modifier: Modifier = Modifier.size(width = 112.dp, height = 88.dp)) {
+    val context = LocalContext.current
+    val imageLoader = remember(context) {
+        coil.ImageLoader.Builder(context)
+            .components { add(coil.decode.GifDecoder.Factory()) }
+            .build()
+    }
+    if (url.startsWith("http://") || url.startsWith("https://")) {
+        coil.compose.AsyncImage(
+            model = url,
+            imageLoader = imageLoader,
+            contentDescription = "Анимация упражнения",
+            modifier = modifier,
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        RunnerIconBadge(modifier)
+    }
+}
+
+@Composable
+private fun RunnerIconBadge(modifier: Modifier = Modifier) {
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+        AnimatedRunnerIcon(MaterialTheme.colorScheme.primary, 42.dp)
+    }
+}
+
+@Composable
+private fun AnimatedRunnerIcon(tint: Color, size: androidx.compose.ui.unit.Dp) {
+    val transition = rememberInfiniteTransition()
+    val bounce = transition.animateFloat(
+        initialValue = -3f,
+        targetValue = 3f,
+        animationSpec = infiniteRepeatable(animation = tween(240), repeatMode = RepeatMode.Reverse)
+    )
+    val lean = transition.animateFloat(
+        initialValue = -9f,
+        targetValue = 9f,
+        animationSpec = infiniteRepeatable(animation = tween(240), repeatMode = RepeatMode.Reverse)
+    )
+    androidx.compose.material3.Icon(
+        Icons.Filled.DirectionsRun,
+        contentDescription = "Анимация бегущего человека",
+        tint = tint,
+        modifier = Modifier.size(size).offset(y = bounce.value.dp).rotate(lean.value)
+    )
 }
 
 @Composable
