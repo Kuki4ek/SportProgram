@@ -32,6 +32,7 @@ namespace sport_app_server
     public record ExerciseRequest(string Name, string Description, string Animation, float DefaultCalories, int Reward);
     public record TaskRequest(string Name, string Description, int EstimatedDurationMinutes, string CoverImage);
     public record ExerciseInTaskRequest(int ExerciseId, int Repeats);
+    public record TagsInTasksRequest(List<int> tagsId);
     public class Program
     {
         
@@ -1356,6 +1357,31 @@ namespace sport_app_server
                                .Select(eit => new {eit.ExerciseId, eit.Repeats})
                                .ToListAsync();
             }).RequireAuthorization();
+            app.MapPut("/api/tasks/{taskId:Guid}/tags", async (Guid taskId, [FromBody] TagsInTasksRequest request, sportappContext db) =>
+            {
+                Models.Task? task = await db.Tasks.Include(t => t.Tags).Where(t => t.Id == taskId).FirstOrDefaultAsync();
+                var errors = new Dictionary<string, string[]>();
+                if (task == null)
+                    return Results.NotFound();
+
+                List<int> tagsId = await db.Tags.Select(t => t.Id).ToListAsync();
+                foreach(int id in request.tagsId)
+                {
+                    if (!tagsId.Contains(id))
+                        errors["TagsId"] = new[] { $"Тега с номером {id} не существует" };
+                }
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                task.Tags.Clear();
+                var tags = await db.Tags.ToListAsync();
+                foreach (int id in request.tagsId)
+                {
+                    task.Tags.Add(tags.Find(t => t.Id == id));
+                }
+                await db.SaveChangesAsync();
+                return Results.Ok();
+            });
             app.Run();
         }
         
