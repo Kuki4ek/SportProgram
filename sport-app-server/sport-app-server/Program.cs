@@ -1045,6 +1045,20 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
                 return Results.Ok();
             }).RequireAuthorization();
+            app.MapGet("/api/users/me/goal", async (ClaimsPrincipal user, sportappContext db) =>
+            {
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+                if (currentUser == null) return Results.InternalServerError();
+
+                var survey = await db.UserSurveys.FirstOrDefaultAsync(s => s.UserId == currentUser.Id);
+                if (survey == null)
+                    return Results.NotFound();
+                return Results.Ok(new { goal = survey.Goal });
+            }).RequireAuthorization();
             app.MapPut("/api/users/me/goal", async ([FromBody] GoalRequst request, ClaimsPrincipal user, sportappContext db) =>
             {
                 var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
