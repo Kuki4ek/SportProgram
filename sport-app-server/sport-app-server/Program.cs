@@ -943,7 +943,7 @@ namespace sport_app_server
                     .ToListAsync();
 
                 return Results.Ok(tags);
-            });
+            }).RequireAuthorization();
             app.MapGet("/api/tags/{id:int}", async (int id, sportappContext db) =>
             {
                 var tag = await db.Tags
@@ -956,7 +956,7 @@ namespace sport_app_server
                     .ToListAsync();
 
                 return Results.Ok(tag);
-            });
+            }).RequireAuthorization();
             app.MapPost("/api/users/me/survey", async ([FromBody] SurveyRequest request, ClaimsPrincipal user, sportappContext db) =>
             {
                 var errors = new Dictionary<string, string[]>();
@@ -1389,7 +1389,7 @@ namespace sport_app_server
                 }
                 await db.SaveChangesAsync();
                 return Results.Ok();
-            });
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
             app.MapGet("/api/tasks/{taskId:Guid}/tags", async(Guid taskId, sportappContext db) =>
             {
                 var taskExists = await db.Tasks.AnyAsync(t => t.Id == taskId);
@@ -1402,7 +1402,7 @@ namespace sport_app_server
                                      .ToListAsync();
 
                 return Results.Ok(new TaskTagsAnswer(tagIds));
-            });
+            }).RequireAuthorization();
             app.Run();
         }
         
