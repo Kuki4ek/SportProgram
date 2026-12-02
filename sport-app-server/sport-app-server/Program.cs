@@ -1075,6 +1075,27 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
                 return Results.Ok();
             }).RequireAuthorization();
+            app.MapGet("/api/users/me/recomended-tags", async (ClaimsPrincipal user, sportappContext db) =>
+            {
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                var users = await db.Users.ToListAsync();
+                var tags = db.Tags;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+
+                if (currentUser == null)
+                    return Results.InternalServerError();
+
+                var survey = await db.UserSurveys.Include(s => s.TagsNavigation).FirstOrDefaultAsync(s => s.UserId == currentUser.Id);
+                if (survey == null)
+                    return Results.NotFound();
+
+                List<Tag> recomendedTags_ = survey.TagsNavigation.ToList();
+
+                return Results.Ok(new { TagsId = recomendedTags_.Select(t => t.Id ) } );
+            }).RequireAuthorization();
             app.MapPut("/api/users/me/recomended-tags", async ([FromBody] TagsRequst request, ClaimsPrincipal user, sportappContext db) =>
             {
                 var errors = new Dictionary<string, string[]>();
