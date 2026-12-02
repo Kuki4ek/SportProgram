@@ -946,9 +946,9 @@ namespace sport_app_server
                         t.Id,
                         t.Name
                     })
-                    .ToListAsync();
+                    .FirstOrDefaultAsync();
 
-                return Results.Ok(tag);
+                return tag != null ? Results.Ok(tag) : Results.NotFound();
             }).RequireAuthorization();
             app.MapPost("/api/users/me/survey", async ([FromBody] SurveyRequest request, ClaimsPrincipal user, sportappContext db) =>
             {
