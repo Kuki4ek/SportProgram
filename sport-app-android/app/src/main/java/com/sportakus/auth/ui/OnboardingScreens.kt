@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sportakus.auth.R
 import com.sportakus.auth.ui.theme.SportakusActionGreen
+import com.sportakus.auth.data.api.WorkoutTag
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -287,642 +288,256 @@ private fun IntroTaskCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun QuestionnaireOptionsScreen(
-    question: String,
-    description: String? = null,
-    options: List<String>,
-    selectedEncoded: String,
-    onSelectionChange: (String) -> Unit,
-    progress: Int,
-    onBack: () -> Unit,
-    onNext: () -> Unit,
-    onSkip: (() -> Unit)? = null,
-    chips: Boolean = false,
-    multiple: Boolean = false,
-    maxSelections: Int = Int.MAX_VALUE,
-    categoryLabel: String? = null,
-    secondCategoryLabel: String? = null,
-    secondOptions: List<String> = emptyList(),
-    secondSelectedEncoded: String = "",
-    onSecondSelectionChange: ((String) -> Unit)? = null,
-    screenTitle: String? = null,
-    collapsibleOptions: Boolean = false,
-    showCollapsedSelectionSummary: Boolean = true
-) {
-    var secondExpanded by rememberSaveable { mutableStateOf(false) }
-    var optionsExpanded by rememberSaveable(question, collapsibleOptions) { mutableStateOf(!collapsibleOptions) }
-    QuestionnaireShell(progress = progress, onBack = onBack, onNext = onNext, onSkip = onSkip) {
-        if (screenTitle == null) {
-            DarkText(
-                question,
-                color = sportakusTextColor(),
-                fontSize = 22.sp,
-                lineHeight = 29.sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (description != null) {
-                Spacer(Modifier.height(8.dp))
-                DarkText(description, color = sportakusTextColor(), fontSize = 16.sp, lineHeight = 23.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-            }
-        } else {
-            DarkText(
-                screenTitle,
-                color = sportakusTextColor(),
-                fontSize = 22.sp,
-                lineHeight = 28.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
-            val support = question.ifBlank { description.orEmpty() }
-            if (support.isNotBlank()) {
-                Spacer(Modifier.height(10.dp))
-                DarkText(support, color = sportakusTextColor(), fontSize = 16.sp, lineHeight = 23.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-            }
-            if (description != null && question.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                DarkText(description, color = sportakusTextColor(), fontSize = 16.sp, lineHeight = 23.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-            }
-        }
-
-        val selected = selectedEncoded.split("|").filter { it.isNotBlank() }.toSet()
-        if (categoryLabel != null) {
-            Spacer(Modifier.height(18.dp))
-            Surface(
-                modifier = Modifier.fillMaxWidth().then(
-                    if (collapsibleOptions) Modifier.clickable { optionsExpanded = !optionsExpanded } else Modifier
-                ),
-                color = MaterialTheme.colorScheme.surface,
-                contentColor = sportakusTextColor(),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, if (collapsibleOptions && optionsExpanded) SportakusBrand else MaterialTheme.colorScheme.outline)
-            ) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (collapsibleOptions) {
-                        Column(Modifier.weight(1f)) {
-                            DarkText(categoryLabel, color = sportakusTextColor(), fontSize = 12.sp)
-                            if (showCollapsedSelectionSummary) {
-                                DarkText(
-                                    selected.firstOrNull() ?: "Выберите вариант",
-                                    color = sportakusTextColor(),
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 2
-                                )
-                            }
-                        }
-                        DarkText(if (optionsExpanded) "⌃" else "⌄", color = sportakusTextColor(), fontSize = 18.sp)
-                    } else {
-                        DarkText(categoryLabel, color = sportakusTextColor(), fontSize = 14.sp, modifier = Modifier.weight(1f))
-                        DarkText("⌃", color = sportakusTextColor(), fontSize = 18.sp)
-                    }
-                }
-            }
-        }
-        if (!collapsibleOptions || optionsExpanded) {
-        Spacer(Modifier.height(8.dp))
-        if (chips) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                options.forEach { option ->
-                    val active = option in selected
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(if (active) sportakusSelectedOptionBackground() else MaterialTheme.colorScheme.surfaceVariant)
-                            .border(1.dp, if (active) SportakusBrand else MaterialTheme.colorScheme.outline, RoundedCornerShape(9.dp))
-                            .clickable {
-                                val next = if (active) selected - option else if (selected.size < maxSelections) selected + option else selected
-                                onSelectionChange(next.joinToString("|"))
-                            }
-                            .padding(horizontal = 11.dp, vertical = 10.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            DarkText(emojiForOption(option), color = if (active) sportakusSelectedOptionTextColor() else sportakusTextColor(), fontSize = 18.sp, maxLines = 1)
-                            DarkText(option, color = if (active) sportakusSelectedOptionTextColor() else sportakusTextColor(), fontSize = 13.sp, lineHeight = 17.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, maxLines = 2)
-                        }
-                    }
-                }
-            }
-        } else if (multiple && maxSelections > 1) {
-            options.forEach { option ->
-                val active = option in selected
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (active) sportakusSelectedOptionBackground() else MaterialTheme.colorScheme.surfaceVariant)
-                        .border(1.dp, if (active) SportakusBrand else MaterialTheme.colorScheme.outline, RoundedCornerShape(9.dp))
-                        .clickable {
-                            val next = if (active) selected - option else if (selected.size < maxSelections) selected + option else selected
-                            onSelectionChange(next.joinToString("|"))
-                        }
-                        .padding(horizontal = 14.dp, vertical = 12.dp)
-                ) {
-                    DarkText(option, color = if (active) sportakusSelectedOptionTextColor() else sportakusTextColor(), fontSize = 14.sp, lineHeight = 19.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
-                }
-            }
-        } else {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            ) {
-                Column {
-                    options.forEachIndexed { index, option ->
-                        val active = option in selected
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                val next = if (multiple) {
-                                    if (active) selected - option else if (selected.size < maxSelections) selected + option else selected
-                                } else setOf(option)
-                                onSelectionChange(next.joinToString("|"))
-                            }.background(if (active && multiple) sportakusSelectedOptionBackground() else Color.Transparent)
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            DarkText(option, modifier = Modifier.weight(1f), color = if (active && multiple) sportakusSelectedOptionTextColor() else sportakusTextColor(), fontSize = 14.sp, lineHeight = 19.sp, fontWeight = if (active && multiple) FontWeight.SemiBold else FontWeight.Normal)
-                            Box(
-                                modifier = Modifier.size(16.dp)
-                                    .clip(CircleShape)
-                                    .background(if (active) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.background)
-                                    .border(1.5.dp, if (active) SportakusBrand else MaterialTheme.colorScheme.background, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (active) Box(Modifier.size(8.dp).clip(CircleShape).background(SportakusBrand))
-                            }
-                        }
-                        if (index < options.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                    }
-                }
-            }
-        }
-
-        }
-
-        if (secondCategoryLabel != null && secondOptions.isNotEmpty() && onSecondSelectionChange != null) {
-            Spacer(Modifier.height(14.dp))
-            Surface(
-                modifier = Modifier.fillMaxWidth().clickable { secondExpanded = !secondExpanded },
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-            ) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        DarkText(secondCategoryLabel, color = sportakusTextColor(), fontSize = 12.sp)
-                        DarkText(
-                            secondSelectedEncoded.takeIf { it.isNotBlank() } ?: "Выберите количество",
-                            color = sportakusTextColor(),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 2
-                        )
-                    }
-                    DarkText(if (secondExpanded) "⌃" else "⌄", color = sportakusTextColor(), fontSize = 18.sp)
-                }
-            }
-            if (secondExpanded) {
-                Spacer(Modifier.height(6.dp))
-                val secondSelected = secondSelectedEncoded.split("|").filter { it.isNotBlank() }.toSet()
-                Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
-                    Column {
-                        secondOptions.forEachIndexed { index, option ->
-                            val active = option in secondSelected
-                            Row(Modifier.fillMaxWidth().clickable {
-                                onSecondSelectionChange(if (active) "" else option)
-                            }.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                                DarkText(option, Modifier.weight(1f), color = sportakusTextColor(), fontSize = 14.sp)
-                                Box(Modifier.size(16.dp).clip(CircleShape)
-                                    .background(if (active) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.background)
-                                    .border(1.dp, if (active) SportakusBrand else MaterialTheme.colorScheme.background, CircleShape), contentAlignment = Alignment.Center) {
-                                    if (active) Box(Modifier.size(8.dp).clip(CircleShape).background(SportakusBrand))
-                                }
-                            }
-                            if (index < secondOptions.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun emojiForOption(option: String): String = when (option) {
-    "Фитнес" -> "🏋️"
-    "Мотивация" -> "🏅"
-    "Дисциплина" -> "⏱️"
-    "Общение" -> "🧑‍🤝‍🧑"
-    "Здоровье" -> "💚"
-    "Самостоятельность" -> "💪"
-    "Антистресс" -> "💢"
-    "Цель" -> "📌"
-    "ЗОЖ" -> "🏃"
-    "Результат" -> "💡"
-    "Геймификация" -> "📈"
-    "Рейтинг" -> "🧭"
-    else -> ""
-}
-
-@Composable
 fun BodyMetricsScreen(
     height: String,
     onHeightChange: (String) -> Unit,
     weight: String,
     onWeightChange: (String) -> Unit,
-    progress: Int = 3,
+    progress: Int = 1,
     onBack: () -> Unit,
     onNext: () -> Unit
 ) {
-    var activeMeasure by rememberSaveable { mutableStateOf("height") }
-    var pickerExpanded by rememberSaveable { mutableStateOf(false) }
-    // Midpoints are used only to centre the wheel before the user chooses a value;
-    // the corresponding profile fields remain blank until an actual selection is made.
-    val selectedHeight = (height.toIntOrNull() ?: 165).coerceIn(100, 230)
-    val selectedWeight = (weight.toIntOrNull() ?: 115).coerceIn(30, 200)
-    val isHeight = activeMeasure == "height"
-    val values = if (isHeight) (100..230).toList() else (30..200).toList()
-    val selectedValue = if (isHeight) selectedHeight else selectedWeight
+    val parsedHeight = height.toIntOrNull()
+    val parsedWeight = weight.toIntOrNull()
+    val heightValid = parsedHeight != null && parsedHeight in 0..300
+    val weightValid = parsedWeight != null && parsedWeight in 0..700
+    val canContinue = heightValid && weightValid
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
         QuestionnaireHeader(progress = progress, onBack = onBack)
         Column(
-            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.Top
         ) {
-            DarkText("Расскажите о себе", color = sportakusTextColor(), fontSize = 23.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            DarkText(
+                "Укажите рост и вес",
+                color = sportakusTextColor(), fontSize = 23.sp, fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
+            )
             Spacer(Modifier.height(10.dp))
             DarkText(
-                "Мы помогаем отслеживать физическую активность и выполнять игровые задания. Ответы на вопросы помогут настроить задания с учётом вашего опыта, предпочтений и желаемой нагрузки.",
-                color = sportakusTextColor(), fontSize = 16.sp, lineHeight = 23.sp, textAlign = TextAlign.Center
+                "Эти данные нужны для настройки тренировок и расчёта показателей. Заполните оба поля.",
+                color = sportakusSecondaryTextColor(), fontSize = 15.sp, lineHeight = 22.sp,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
             )
-            Spacer(Modifier.height(20.dp))
-            MeasureSelectionField(
-                label = "Рост",
-                value = height.takeIf { it.isNotBlank() }?.let { "$it см" } ?: "Выберите рост",
-                selected = isHeight,
-                onClick = { activeMeasure = "height"; pickerExpanded = true }
+            Spacer(Modifier.height(28.dp))
+            DarkText("Рост, см *", color = sportakusTextColor(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(7.dp))
+            SportInputField(
+                value = height,
+                onValueChange = { onHeightChange(it.filter(Char::isDigit).take(3)) },
+                placeholder = "Например, 185",
+                keyboardType = KeyboardType.Number
             )
-            Spacer(Modifier.height(12.dp))
-            MeasureSelectionField(
-                label = "Вес",
-                value = weight.takeIf { it.isNotBlank() }?.let { "$it кг" } ?: "Выберите вес",
-                selected = !isHeight,
-                onClick = { activeMeasure = "weight"; pickerExpanded = true }
-            )
-            Spacer(Modifier.height(12.dp))
-            DarkText("Выберите поле, затем прокрутите шкалу и нажмите «ОК».", color = sportakusTextColor(), fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center)
-        }
-
-        if (pickerExpanded) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-                shadowElevation = 8.dp
-            ) {
-                Column(Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier.size(34.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).clickable { pickerExpanded = false },
-                            contentAlignment = Alignment.Center
-                        ) { DarkText("×", color = sportakusTextColor(), fontSize = 22.sp) }
-                        Spacer(Modifier.weight(1f))
-                        DarkText(if (isHeight) "Выберите рост" else "Выберите вес", color = sportakusTextColor(), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.weight(1f))
-                        TextButton(onClick = { pickerExpanded = false }) {
-                            DarkText("ОК", color = sportakusTextColor(), fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    DarkText(if (isHeight) "Рост, см" else "Вес, кг", color = sportakusTextColor(), fontSize = 13.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-                    key(activeMeasure) {
-                        ScrollableWheelColumn(
-                            values = values.map(Int::toString),
-                            selectedIndex = values.indexOf(selectedValue).coerceAtLeast(0),
-                            itemSuffix = if (isHeight) "см" else "кг",
-                            modifier = Modifier.fillMaxWidth().height(180.dp),
-                            onSelect = { value ->
-                                if (isHeight) onHeightChange(value) else onWeightChange(value)
-                            }
-                        )
-                    }
-                }
+            if (height.isNotBlank() && !heightValid) {
+                Spacer(Modifier.height(4.dp))
+                DarkText("Введите целое число от 0 до 300.", color = Color(0xFFD84C4C), fontSize = 12.sp)
             }
-        }
-
-        Button(
-            onClick = onNext,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).navigationBarsPadding().padding(bottom = 4.dp).height(54.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = SportakusActionGreen, contentColor = Color.White, disabledContentColor = Color.White),
-            elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
-        ) {
-            DarkText("Следующее", color = MaterialTheme.colorScheme.onPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        }
-        Spacer(Modifier.height(8.dp))
-    }
-}
-
-@Composable
-private fun MeasureSelectionField(
-    label: String,
-    value: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.5.dp, if (selected) SportakusBrand else MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 15.dp, vertical = 15.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            DarkText(label, color = sportakusTextColor(), fontSize = 12.sp)
-            Spacer(Modifier.height(3.dp))
-            DarkText(value, color = sportakusTextColor(), fontSize = 16.sp, fontWeight = FontWeight.Medium)
-        }
-        DarkText("⌄", color = sportakusTextColor(), fontSize = 20.sp)
-    }
-}
-
-@Composable
-fun BirthDateScreen(
-    day: String,
-    month: String,
-    year: String,
-    gender: String,
-    onGenderChange: (String) -> Unit,
-    onDateChange: (String, String, String) -> Unit,
-    progress: Int = 4,
-    onBack: () -> Unit,
-    onNext: () -> Unit
-) {
-    val months = listOf("Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь")
-    var genderExpanded by rememberSaveable { mutableStateOf(false) }
-    var dateExpanded by rememberSaveable { mutableStateOf(false) }
-    val calendar = java.util.Calendar.getInstance()
-    val currentYear = calendar.get(java.util.Calendar.YEAR)
-    val selectedMonthIndex = months.indexOf(month).takeIf { it >= 0 } ?: calendar.get(java.util.Calendar.MONTH)
-    val selectedYear = year.toIntOrNull()?.coerceIn(1940, currentYear) ?: currentYear
-    val dayCount = daysInMonth(selectedYear, selectedMonthIndex + 1)
-    val selectedDay = day.toIntOrNull()?.coerceIn(1, dayCount)
-        ?: calendar.get(java.util.Calendar.DAY_OF_MONTH).coerceAtMost(dayCount)
-    val selectedMonth = months[selectedMonthIndex]
-    val years = (1940..currentYear).toList()
-
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        QuestionnaireHeader(progress = progress, onBack = onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp)) {
-            DarkText("Расскажите о себе", color = sportakusTextColor(), fontSize = 23.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(10.dp))
-            DarkText(
-                "Ответы на вопросы помогут настроить задания с учётом вашего опыта, предпочтений и желаемой нагрузки.",
-                color = sportakusTextColor(), fontSize = 16.sp, lineHeight = 23.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
+            Spacer(Modifier.height(17.dp))
+            DarkText("Вес, кг *", color = sportakusTextColor(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(7.dp))
+            SportInputField(
+                value = weight,
+                onValueChange = { onWeightChange(it.filter(Char::isDigit).take(3)) },
+                placeholder = "Например, 85",
+                keyboardType = KeyboardType.Number
             )
-            Spacer(Modifier.height(20.dp))
-            Surface(
-                Modifier.fillMaxWidth().clickable { genderExpanded = !genderExpanded },
-                color = MaterialTheme.colorScheme.surface,
-                contentColor = sportakusTextColor(),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, if (genderExpanded) SportakusBrand else MaterialTheme.colorScheme.outline)
-            ) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        DarkText("Пол", color = sportakusTextColor(), fontSize = 12.sp)
-                        DarkText(gender.ifBlank { "Выберите пол" }, color = if (gender.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else sportakusTextColor(), fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                    }
-                    DarkText(if (genderExpanded) "⌃" else "⌄", color = sportakusTextColor(), fontSize = 18.sp)
-                }
-            }
-            if (genderExpanded) {
-                Spacer(Modifier.height(5.dp))
-                listOf("Мужчина", "Женщина", "Не указывать").forEach { option ->
-                    Box(
-                        Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(8.dp))
-                            .background(if (gender == option) sportakusSelectedOptionBackground() else MaterialTheme.colorScheme.surface)
-                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
-                            .clickable { onGenderChange(option); genderExpanded = false }
-                            .padding(12.dp)
-                    ) { DarkText(option, color = sportakusTextColor(), fontSize = 14.sp) }
-                }
+            if (weight.isNotBlank() && !weightValid) {
+                Spacer(Modifier.height(4.dp))
+                DarkText("Введите целое число от 0 до 700.", color = Color(0xFFD84C4C), fontSize = 12.sp)
             }
             Spacer(Modifier.height(12.dp))
-            Surface(
-                Modifier.fillMaxWidth().clickable { dateExpanded = !dateExpanded },
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, if (dateExpanded) SportakusBrand else MaterialTheme.colorScheme.outline)
-            ) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        DarkText("День рождения", color = sportakusTextColor(), fontSize = 12.sp)
-                        val dateLabel = if (day.isNotBlank() && month.isNotBlank() && year.isNotBlank()) "$selectedDay $selectedMonth $selectedYear" else "Выберите дату рождения"
-                        DarkText(dateLabel, color = if (day.isBlank() || month.isBlank() || year.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else sportakusTextColor(), fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                    }
-                    DarkText(if (dateExpanded) "⌃" else "⌄", color = sportakusTextColor(), fontSize = 18.sp)
-                }
-            }
-            if (dateExpanded) {
-                Spacer(Modifier.height(10.dp))
-                DarkText("Прокрутите колонки и остановите нужные значения по центру.", color = sportakusTextColor(), fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    DarkText("День", color = sportakusTextColor(), fontSize = 12.sp, modifier = Modifier.weight(0.8f), textAlign = TextAlign.Center)
-                    DarkText("Месяц", color = sportakusTextColor(), fontSize = 12.sp, modifier = Modifier.weight(1.4f), textAlign = TextAlign.Center)
-                    DarkText("Год", color = sportakusTextColor(), fontSize = 12.sp, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ScrollableWheelColumn(
-                        modifier = Modifier.weight(0.8f).height(180.dp),
-                        values = (1..dayCount).map(Int::toString),
-                        selectedIndex = selectedDay - 1,
-                        onSelect = { onDateChange(it, selectedMonth, selectedYear.toString()) }
-                    )
-                    ScrollableWheelColumn(
-                        modifier = Modifier.weight(1.4f).height(180.dp),
-                        values = months,
-                        selectedIndex = selectedMonthIndex,
-                        onSelect = { newMonth ->
-                            val monthIndex = months.indexOf(newMonth) + 1
-                            val adjustedDay = selectedDay.coerceAtMost(daysInMonth(selectedYear, monthIndex))
-                            onDateChange(adjustedDay.toString(), newMonth, selectedYear.toString())
-                        }
-                    )
-                    ScrollableWheelColumn(
-                        modifier = Modifier.weight(1f).height(180.dp),
-                        values = years.map(Int::toString),
-                        selectedIndex = selectedYear - 1940,
-                        onSelect = { newYearText ->
-                            val newYear = newYearText.toIntOrNull() ?: selectedYear
-                            val adjustedDay = selectedDay.coerceAtMost(daysInMonth(newYear, selectedMonthIndex + 1))
-                            onDateChange(adjustedDay.toString(), selectedMonth, newYear.toString())
-                        }
-                    )
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { dateExpanded = false }) {
-                        DarkText("ОК", color = sportakusTextColor(), fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
+            DarkText("Поля обязательны по требованиям сервера.", color = sportakusSecondaryTextColor(), fontSize = 12.sp)
         }
         Button(
             onClick = onNext,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).navigationBarsPadding().padding(bottom = 4.dp).height(54.dp),
-            shape = RoundedCornerShape(14.dp),
+            enabled = canContinue,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(56.dp),
+            shape = RoundedCornerShape(15.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = SportakusActionGreen,
                 contentColor = Color.White,
+                disabledContainerColor = SportakusActionGreen.copy(alpha = .38f),
                 disabledContentColor = Color.White
-            )
+            ),
+            elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
         ) {
-            DarkText("Следующее", color = MaterialTheme.colorScheme.onPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            DarkText("Следующее", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
     }
 }
 
-private fun daysInMonth(year: Int, month: Int): Int = when (month) {
-    2 -> if (year % 400 == 0 || (year % 4 == 0 && year % 100 != 0)) 29 else 28
-    4, 6, 9, 11 -> 30
-    else -> 31
-}
-
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ScrollableWheelColumn(
-    modifier: Modifier = Modifier,
-    values: List<String>,
-    selectedIndex: Int,
-    itemSuffix: String? = null,
-    onSelect: (String) -> Unit
+fun SurveyGoalScreen(
+    goal: String,
+    onGoalChange: (String) -> Unit,
+    progress: Int = 2,
+    onBack: () -> Unit,
+    onNext: () -> Unit,
+    onSkip: () -> Unit
 ) {
-    if (values.isEmpty()) return
-
-    val safeIndex = selectedIndex.coerceIn(0, values.lastIndex)
-    val itemHeight = 36.dp
-    val wheelInk = sportakusInputTextColor()
-    val wheelSelectedFill = sportakusSelectedOptionBackground()
-    // Five 36 dp rows fit exactly into the 180 dp viewport. Two spacer rows
-    // at both ends let even the first and last values sit in the center.
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = safeIndex)
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val latestValues by rememberUpdatedState(values)
-    val latestOnSelect by rememberUpdatedState(onSelect)
-    var programmaticScroll by remember(listState) { mutableStateOf(false) }
-    var lastReportedIndex by remember(listState) { mutableStateOf(safeIndex) }
-
-    val centeredSlotIndex by remember(listState) {
-        derivedStateOf {
-            val layout = listState.layoutInfo
-            val center = layout.viewportSize.height / 2
-            layout.visibleItemsInfo.minByOrNull {
-                abs((it.offset + it.size / 2) - center)
-            }?.index
-        }
-    }
-
-    // A value change coming from another column (for example, changing the
-    // month from a 31-day month to February) is synchronization, not user input.
-    // Scroll it into place without publishing a second, stale selection.
-    LaunchedEffect(safeIndex, values.size) {
-        lastReportedIndex = safeIndex
-        val expectedCenterSlot = safeIndex + 2
-        if (centeredSlotIndex != expectedCenterSlot) {
-            programmaticScroll = true
-            try {
-                listState.scrollToItem(safeIndex)
-            } finally {
-                programmaticScroll = false
-            }
-        }
-    }
-
-    // Only a real drag/fling in this particular wheel may publish a value.
-    // Parent-driven corrections are ignored; row taps publish explicitly below.
-    LaunchedEffect(listState, values.size) {
-        var userScrollStarted = false
-        snapshotFlow {
-            Triple(listState.isScrollInProgress, centeredSlotIndex, programmaticScroll)
-        }
-            .distinctUntilChanged()
-            .collect { (scrolling, slotIndex, isProgrammatic) ->
-                if (scrolling && !isProgrammatic) {
-                    userScrollStarted = true
-                }
-                if (!scrolling) {
-                    if (userScrollStarted && !isProgrammatic && slotIndex != null) {
-                        val valueIndex = slotIndex - 2
-                        val currentValues = latestValues
-                        if (valueIndex in currentValues.indices && valueIndex != lastReportedIndex) {
-                            lastReportedIndex = valueIndex
-                            latestOnSelect(currentValues[valueIndex])
-                        }
-                    }
-                    userScrollStarted = false
-                }
-            }
-    }
-
-    LazyColumn(
-        state = listState,
-        modifier = modifier,
-        flingBehavior = rememberSnapFlingBehavior(lazyListState = listState),
-        userScrollEnabled = values.size > 1
-    ) {
-        items(count = values.size + 4, key = { it }) { slotIndex ->
-            val valueIndex = slotIndex - 2
-            if (valueIndex !in values.indices) {
-                Box(Modifier.fillMaxWidth().height(itemHeight))
-            } else {
-                val value = values[valueIndex]
-                val selected = slotIndex == centeredSlotIndex
+    val suggestions = listOf(
+        "Больше двигаться",
+        "Поддержать себя в форме",
+        "Сформировать регулярную привычку",
+        "Улучшить выносливость",
+        "Стать сильнее",
+        "Получать СпортКоины"
+    )
+    QuestionnaireShell(progress = progress, onBack = onBack, onNext = onNext, onSkip = onSkip) {
+        DarkText(
+            "Какую цель вы хотите поставить перед собой?",
+            color = sportakusTextColor(), fontSize = 22.sp, lineHeight = 29.sp,
+            fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+        DarkText(
+            "Выберите один вариант или напишите свой. Поле можно оставить пустым.",
+            color = sportakusSecondaryTextColor(), fontSize = 14.sp, lineHeight = 21.sp,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(20.dp))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            suggestions.forEach { suggestion ->
+                val active = goal == suggestion
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(itemHeight)
-                        .padding(horizontal = 2.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (selected) wheelSelectedFill else Color.Transparent)
-                        .clickable {
-                            scope.launch {
-                                val currentValues = latestValues
-                                if (valueIndex !in currentValues.indices) return@launch
-                                programmaticScroll = true
-                                try {
-                                    // The tapped value's adapter index is valueIndex + 2;
-                                    // placing firstVisibleItem at valueIndex centers it.
-                                    listState.animateScrollToItem(valueIndex)
-                                } finally {
-                                    programmaticScroll = false
-                                }
-                                lastReportedIndex = valueIndex
-                                latestOnSelect(currentValues[valueIndex])
-                            }
-                        },
-                    contentAlignment = Alignment.Center
+                    Modifier.clip(RoundedCornerShape(11.dp))
+                        .background(if (active) sportakusSelectedOptionBackground() else MaterialTheme.colorScheme.surfaceVariant)
+                        .border(1.dp, if (active) SportakusBrand else MaterialTheme.colorScheme.outline, RoundedCornerShape(11.dp))
+                        .clickable { onGoalChange(suggestion) }
+                        .padding(horizontal = 13.dp, vertical = 11.dp)
                 ) {
                     DarkText(
-                        text = if (itemSuffix == null) value else "$value $itemSuffix",
-                        color = wheelInk,
-                        fontSize = if (selected) 15.sp else 13.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                        maxLines = 1
+                        suggestion,
+                        color = if (active) sportakusSelectedOptionTextColor() else sportakusTextColor(),
+                        fontSize = 13.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
                     )
                 }
             }
+        }
+        Spacer(Modifier.height(20.dp))
+        DarkText("Или своя цель", color = sportakusTextColor(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(7.dp))
+        SportInputField(
+            value = goal.takeUnless { it in suggestions }.orEmpty(),
+            onValueChange = onGoalChange,
+            placeholder = "Например, подготовиться к забегу"
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SurveyTagsScreen(
+    tags: List<WorkoutTag>,
+    recommendedTagIds: Set<Int>,
+    excludedTagIds: Set<Int>,
+    isLoading: Boolean,
+    errorMessage: String?,
+    progress: Int = 3,
+    onBack: () -> Unit,
+    onRetry: () -> Unit,
+    onToggleRecommended: (Int) -> Unit,
+    onToggleExcluded: (Int) -> Unit,
+    onNext: () -> Unit,
+    onSkip: () -> Unit,
+    isSubmitting: Boolean = false
+) {
+    QuestionnaireShell(
+        progress = progress,
+        onBack = onBack,
+        onNext = onNext,
+        onSkip = onSkip,
+        nextEnabled = !isSubmitting,
+        skipEnabled = !isSubmitting,
+        nextLabel = if (isSubmitting) "Сохраняем…" else "Завершить"
+    ) {
+        DarkText(
+            "Настройте рекомендации",
+            color = sportakusTextColor(), fontSize = 22.sp, lineHeight = 29.sp,
+            fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+        DarkText(
+            "Отметьте темы, которые хотите видеть чаще или реже. Это необязательный шаг.",
+            color = sportakusSecondaryTextColor(), fontSize = 14.sp, lineHeight = 21.sp,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(18.dp))
+
+        if (isLoading) {
+            Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.CircularProgressIndicator(color = SportakusBrand)
+            }
+        } else if (errorMessage != null && tags.isEmpty()) {
+            Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    DarkText(errorMessage, color = sportakusTextColor(), fontSize = 13.sp, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(10.dp))
+                    TextButton(onClick = onRetry) { DarkText("Повторить", color = SportakusBrand, fontWeight = FontWeight.SemiBold) }
+                }
+            }
+        } else if (tags.isEmpty()) {
+            DarkText("Сейчас сервер не предложил теги. Можно продолжить без выбора.", color = sportakusSecondaryTextColor(), fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(10.dp))
+            TextButton(onClick = onRetry, modifier = Modifier.align(Alignment.CenterHorizontally)) { DarkText("Обновить список", color = SportakusBrand) }
+        } else {
+            DarkText("Хочу видеть чаще", color = sportakusTextColor(), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            DarkText("Рекомендуемые теги", color = sportakusSecondaryTextColor(), fontSize = 12.sp)
+            Spacer(Modifier.height(9.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                tags.forEach { tag ->
+                    val selected = tag.id in recommendedTagIds
+                    SurveyTagTile(tag.name, selected) { onToggleRecommended(tag.id) }
+                }
+            }
+            Spacer(Modifier.height(23.dp))
+            DarkText("Хочу видеть реже", color = sportakusTextColor(), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            DarkText("Исключаемые теги", color = sportakusSecondaryTextColor(), fontSize = 12.sp)
+            Spacer(Modifier.height(9.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                tags.forEach { tag ->
+                    val selected = tag.id in excludedTagIds
+                    SurveyTagTile(tag.name, selected) { onToggleExcluded(tag.id) }
+                }
+            }
+            if (errorMessage != null) {
+                Spacer(Modifier.height(9.dp))
+                DarkText(errorMessage, color = Color(0xFFD84C4C), fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SurveyTagTile(name: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier.clip(RoundedCornerShape(11.dp)).clickable(onClick = onClick),
+        shape = RoundedCornerShape(11.dp),
+        color = if (selected) sportakusSelectedOptionBackground() else MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, if (selected) SportakusBrand else MaterialTheme.colorScheme.outline)
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            DarkText(name, color = if (selected) sportakusSelectedOptionTextColor() else sportakusTextColor(), fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            Spacer(Modifier.width(6.dp))
+            DarkText(if (selected) "✓" else "+", color = if (selected) sportakusSelectedOptionTextColor() else SportakusBrand, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -1188,10 +803,10 @@ private fun QuestionnaireHeader(progress: Int, onBack: () -> Unit) {
         }
         Spacer(Modifier.height(7.dp))
         Row(Modifier.fillMaxWidth().padding(start = 55.dp, end = 52.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-            repeat(5) { index ->
+            repeat(3) { index ->
                 Box(
                     Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(100.dp))
-                        .background(if (index == progress.coerceIn(1, 5) - 1) SportakusBrand else MaterialTheme.colorScheme.outlineVariant)
+                        .background(if (index == progress.coerceIn(1, 3) - 1) SportakusBrand else MaterialTheme.colorScheme.outlineVariant)
                 )
             }
         }
@@ -1204,6 +819,10 @@ private fun QuestionnaireShell(
     onBack: () -> Unit,
     onNext: () -> Unit,
     onSkip: (() -> Unit)? = null,
+    nextEnabled: Boolean = true,
+    skipEnabled: Boolean = true,
+    nextLabel: String = "Следующее",
+    skipLabel: String = "Пропустить",
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
@@ -1212,20 +831,22 @@ private fun QuestionnaireShell(
         if (onSkip != null) {
             Button(
                 onClick = onSkip,
+                enabled = skipEnabled,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(58.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = SportakusActionGreen, contentColor = Color.White, disabledContentColor = Color.White),
                 elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
-            ) { DarkText("Пропустить", color = MaterialTheme.colorScheme.onPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+            ) { DarkText(skipLabel, color = MaterialTheme.colorScheme.onPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
             Spacer(Modifier.height(8.dp))
         }
         Button(
             onClick = onNext,
+            enabled = nextEnabled,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(58.dp),
             shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(containerColor = SportakusActionGreen, contentColor = Color.White, disabledContentColor = Color.White),
             elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
-        ) { DarkText("Следующее", color = MaterialTheme.colorScheme.onPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+        ) { DarkText(nextLabel, color = MaterialTheme.colorScheme.onPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
         Spacer(Modifier.height(8.dp))
     }
 }

@@ -42,11 +42,37 @@ import com.sportakus.auth.data.api.LoginApiResult
 import com.sportakus.auth.data.api.PasswordRecoveryApiResult
 import com.sportakus.auth.data.api.AuthActionApiResult
 import com.sportakus.auth.data.api.UserProfile
+<<<<<<< HEAD
+=======
+import com.sportakus.auth.data.api.ProfileUpdateRequest
+import com.sportakus.auth.data.api.Partner
+import com.sportakus.auth.data.api.PartnerUpsertRequest
+import com.sportakus.auth.data.api.PartnerListApiResult
+import com.sportakus.auth.data.api.PartnerDetailsApiResult
+import com.sportakus.auth.data.api.PartnerMutationApiResult
+import com.sportakus.auth.data.api.UserSurveyRequest
+import com.sportakus.auth.data.api.SurveyApiResult
+import com.sportakus.auth.data.api.TagListApiResult
+import com.sportakus.auth.data.api.TagMutationApiResult
+import com.sportakus.auth.data.api.TagUpsertRequest
+import com.sportakus.auth.data.api.WorkoutCatalogApiResult
+import com.sportakus.auth.data.api.WorkoutTag
+import com.sportakus.auth.data.api.ServerExercise
+import com.sportakus.auth.data.api.ServerWorkoutTask
+import com.sportakus.auth.data.api.ExerciseUpsertRequest
+import com.sportakus.auth.data.api.TaskUpsertRequest
+import com.sportakus.auth.data.api.TaskExerciseLink
+import com.sportakus.auth.data.api.CatalogMutationApiResult
+>>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
 import com.sportakus.auth.data.api.CurrentUserApiResult
 import com.sportakus.auth.data.token.TokenStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.withContext
 
 
@@ -54,15 +80,9 @@ private enum class AuthDestination {
     SPLASH,
     SAFETY_NOTE,
     INTRO,
-    QUESTION_REASON,
     QUESTION_BODY,
-    QUESTION_BIRTH,
-    QUESTION_INTENSITY,
-    QUESTION_REGULARITY,
-    QUESTION_VOLUME,
-    QUESTION_FORMAT,
-    QUESTION_GOALS,
-    QUESTION_MEDICAL,
+    QUESTION_GOAL,
+    QUESTION_TAGS,
     AUTH_WELCOME,
     LOGIN,
     REGISTER,
@@ -77,7 +97,19 @@ private enum class AuthDestination {
     MAIN_APP,
     WORKOUT_DETAIL,
     ADMIN_LIST,
+<<<<<<< HEAD
     ADMIN_EDITOR
+=======
+    ADMIN_EDITOR,
+    ADMIN_EXERCISES,
+    ADMIN_EXERCISE_EDITOR,
+    ADMIN_COMPOSITION,
+    ADMIN_TAG_LIST,
+    ADMIN_TAG_EDITOR,
+    PARTNERS,
+    PARTNER_DETAILS,
+    PARTNER_EDITOR
+>>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
 }
 
 @Composable
@@ -93,30 +125,70 @@ fun AuthApp() {
     var serverSettingsReturn by remember { mutableStateOf(AuthDestination.AUTH_WELCOME) }
     var currentUserName by rememberSaveable { mutableStateOf(preferences.getString("profile_display_name", "") ?: "") }
     var currentProfile by remember { mutableStateOf(UserProfile()) }
+<<<<<<< HEAD
+=======
+    val partnerCatalog = remember { mutableStateListOf<Partner>() }
+    var selectedPartner by remember { mutableStateOf<Partner?>(null) }
+    var partnerLoading by remember { mutableStateOf(false) }
+    var partnerSaving by remember { mutableStateOf(false) }
+    var partnerMessage by remember { mutableStateOf<String?>(null) }
+    val surveyTagCatalog = remember { mutableStateListOf<WorkoutTag>() }
+    var surveyTagsLoading by remember { mutableStateOf(false) }
+    var surveyTagsError by remember { mutableStateOf<String?>(null) }
+    var surveySubmitting by remember { mutableStateOf(false) }
+    var workoutCatalogLoading by remember { mutableStateOf(false) }
+    var workoutCatalogError by remember { mutableStateOf<String?>(null) }
+    var selectedAdminTag by remember { mutableStateOf<WorkoutTag?>(null) }
+    var tagAdminSaving by remember { mutableStateOf(false) }
+    var tagAdminMessage by remember { mutableStateOf<String?>(null) }
+    val serverTaskCatalog = remember { mutableStateListOf<ServerWorkoutTask>() }
+    val serverExerciseCatalog = remember { mutableStateListOf<ServerExercise>() }
+    var selectedAdminTask by remember { mutableStateOf<ServerWorkoutTask?>(null) }
+    var selectedServerExercise by remember { mutableStateOf<ServerExercise?>(null) }
+    var adminCatalogSaving by remember { mutableStateOf(false) }
+    var adminCatalogMessage by remember { mutableStateOf<String?>(null) }
+    var recommendedProfileTagIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var excludedProfileTagIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var favoriteExerciseIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var coinBalanceHistory by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var streakDays by remember { mutableStateOf(0) }
+    var mainReturnToShop by rememberSaveable { mutableStateOf(false) }
+    val shopProducts = remember { mutableStateListOf<ShopProduct>() }
+>>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
     var activeWorkoutTitle by rememberSaveable { mutableStateOf<String?>(null) }
     var activeWorkoutSeconds by rememberSaveable { mutableStateOf(0) }
     var currentAccountKey by rememberSaveable {
         mutableStateOf(preferences.getString("active_account_identity", "") ?: "")
     }
     var isGuestSession by rememberSaveable { mutableStateOf(false) }
-    val exerciseCatalog = remember(preferences) {
-        mutableStateListOf<WorkoutExercise>().apply {
-            val savedCatalogV3 = preferences.getString("local_exercise_catalog_v3_json", null)
-            val savedCatalogV2 = preferences.getString("local_exercise_catalog_v2_json", null)
-            val restored = (savedCatalogV3 ?: savedCatalogV2)?.let(::decodeWorkoutExercises)
-                ?.map { exercise ->
-                    // Normalize only the four built-in demo records; retain admin-created entries.
-                    if (exercise.id.startsWith("demo-")) {
-                        exercise.copy(durationMinutes = 0, distance = "—", calories = 0, coins = 0)
-                    } else exercise
-                }
-            addAll(restored?.takeIf { it.isNotEmpty() } ?: demoWorkoutExercises())
-        }
-    }
+    // Authenticated workouts are always replaced by records from GET /api/tasks.
+    // The local list is deliberately empty on startup so the previous four demo
+    // workouts cannot masquerade as server data.
+    val exerciseCatalog = remember(preferences) { mutableStateListOf<WorkoutExercise>() }
     val persistExerciseCatalog: () -> Unit = {
         preferences.edit()
             .putString("local_exercise_catalog_v3_json", encodeWorkoutExercises(exerciseCatalog))
             .apply()
+    }
+    LaunchedEffect(currentAccountKey) {
+        favoriteExerciseIds = readFavoriteExerciseIds(preferences, currentAccountKey)
+        coinBalanceHistory = readCoinBalanceHistory(preferences, currentAccountKey)
+        streakDays = readWorkoutStreak(preferences, currentAccountKey)
+        shopProducts.clear()
+        shopProducts.addAll(readLocalShopProducts(preferences, currentAccountKey))
+    }
+    val persistShopProducts: () -> Unit = {
+        preferences.edit()
+            .putString(shopProductsPreferenceKey(currentAccountKey), encodeLocalShopProducts(shopProducts))
+            .apply()
+    }
+    val toggleFavorite: (String) -> Unit = { id ->
+        val next = if (id in favoriteExerciseIds) favoriteExerciseIds - id else favoriteExerciseIds + id
+        favoriteExerciseIds = next
+        preferences.edit().putString(favoritesPreferenceKey(currentAccountKey), encodeFavoriteIds(next)).apply()
+    }
+    val persistCoinBalance: (Int) -> Unit = { balance ->
+        coinBalanceHistory = saveCoinBalanceSnapshot(preferences, currentAccountKey, balance)
     }
     var selectedExerciseId by rememberSaveable { mutableStateOf("") }
     var editingExerciseId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -137,6 +209,185 @@ fun AuthApp() {
     // Shared UI message state must be declared before callbacks that capture it.
     var notice by remember { mutableStateOf<String?>(null) }
 
+<<<<<<< HEAD
+=======
+    // A 401 after the automatic refresh attempt means the refresh token is no longer valid.
+    // Clear only the active session and route the user to authentication; account-local data remains.
+    val requireFreshLogin: (String) -> Unit = { message ->
+        TokenStore.clear(context)
+        isGuestSession = false
+        currentAccountKey = ""
+        currentProfile = UserProfile()
+        currentUserName = ""
+        activeWorkoutTitle = null
+        activeWorkoutSeconds = 0
+        activeWorkoutPaused = false
+        partnerCatalog.clear()
+        preferences.edit().remove("active_account_identity").apply()
+        destination = AuthDestination.LOGIN
+        notice = message.ifBlank { "Сессия истекла. Войди в аккаунт повторно." }
+    }
+
+    val loadPartners: () -> Unit = {
+        val jwt = TokenStore.getAccessToken(context)
+        val refresh = TokenStore.getRefreshToken(context)
+        if (jwt.isNullOrBlank()) {
+            partnerMessage = "Для просмотра партнёров необходимо войти в аккаунт."
+        } else {
+            partnerLoading = true
+            partnerMessage = null
+            coroutineScope.launch {
+                when (val result = withContext(Dispatchers.IO) {
+                    AuthApi.getPartners(serverBaseUrl, jwt, refresh)
+                }) {
+                    is PartnerListApiResult.Success -> {
+                        if (!result.renewedAccessToken.isNullOrBlank()) {
+                            TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                        }
+                        partnerCatalog.clear()
+                        partnerCatalog.addAll(result.partners)
+                        partnerMessage = null
+                    }
+                    is PartnerListApiResult.Failure -> {
+                        if (!result.renewedAccessToken.isNullOrBlank()) {
+                            TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                        }
+                        partnerMessage = result.message
+                        if (result.httpStatus == 401) {
+                            requireFreshLogin("Сессия партнёров истекла. Войди в аккаунт повторно.")
+                        }
+                    }
+                }
+                partnerLoading = false
+            }
+        }
+    }
+
+    val loadSurveyTags: () -> Unit = {
+        val accessToken = TokenStore.getAccessToken(context)
+        val refreshToken = TokenStore.getRefreshToken(context)
+        if (accessToken.isNullOrBlank()) {
+            surveyTagsError = "Для загрузки тегов необходимо войти в аккаунт."
+        } else if (!surveyTagsLoading) {
+            surveyTagsLoading = true
+            surveyTagsError = null
+            coroutineScope.launch {
+                when (val result = withContext(Dispatchers.IO) {
+                    AuthApi.getTags(serverBaseUrl, accessToken, refreshToken)
+                }) {
+                    is TagListApiResult.Success -> {
+                        surveyTagCatalog.clear()
+                        surveyTagCatalog.addAll(result.tags.sortedBy { it.name.lowercase(Locale.ROOT) })
+                        if (!result.renewedAccessToken.isNullOrBlank()) {
+                            TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refreshToken)
+                        }
+                        surveyTagsError = null
+                    }
+                    is TagListApiResult.Failure -> {
+                        if (!result.renewedAccessToken.isNullOrBlank()) {
+                            TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refreshToken)
+                        }
+                        surveyTagsError = result.message
+                        if (result.httpStatus == 401) requireFreshLogin("Сессия истекла при загрузке тегов. Войди повторно.")
+                    }
+                }
+                surveyTagsLoading = false
+            }
+        }
+    }
+
+    val loadWorkoutCatalog: () -> Unit = {
+        val accessToken = TokenStore.getAccessToken(context)
+        val refreshToken = TokenStore.getRefreshToken(context)
+        if (isGuestSession) {
+            exerciseCatalog.clear()
+            serverTaskCatalog.clear()
+            serverExerciseCatalog.clear()
+            exerciseCatalog.addAll(demoWorkoutExercises())
+            workoutCatalogError = null
+        } else if (accessToken.isNullOrBlank()) {
+            exerciseCatalog.clear()
+            serverTaskCatalog.clear()
+            serverExerciseCatalog.clear()
+            workoutCatalogError = "Для загрузки тренировок необходимо войти в аккаунт."
+        } else if (!workoutCatalogLoading) {
+            workoutCatalogLoading = true
+            workoutCatalogError = null
+            exerciseCatalog.clear()
+            serverTaskCatalog.clear()
+            serverExerciseCatalog.clear()
+            coroutineScope.launch {
+                when (val result = withContext(Dispatchers.IO) {
+                    AuthApi.getWorkoutCatalog(serverBaseUrl, accessToken, refreshToken)
+                }) {
+                    is WorkoutCatalogApiResult.Success -> {
+                        if (!result.renewedAccessToken.isNullOrBlank()) {
+                            TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refreshToken)
+                        }
+                        surveyTagCatalog.clear()
+                        surveyTagCatalog.addAll(result.tags.sortedBy { it.name.lowercase(Locale.ROOT) })
+                        serverTaskCatalog.clear()
+                        serverTaskCatalog.addAll(result.tasks)
+                        serverExerciseCatalog.clear()
+                        serverExerciseCatalog.addAll(result.exercises)
+                        exerciseCatalog.clear()
+                        exerciseCatalog.addAll(result.tasks.map { task ->
+                            WorkoutExercise(
+                                id = task.id,
+                                title = task.name,
+                                shortDescription = task.description.take(120),
+                                description = task.description,
+                                durationMinutes = task.estimatedDurationMinutes,
+                                distance = "—",
+                                calories = task.estimatedCalories,
+                                coins = task.reward,
+                                contraindications = "",
+                                tips = task.exerciseTips,
+                                steps = task.exerciseSteps,
+                                published = true,
+                                intensity = "",
+                                category = task.tags.firstOrNull() ?: "Тренировка",
+                                tags = task.tags,
+                                coverImage = task.coverImage,
+                                exerciseDetails = task.exerciseDetails
+                            )
+                        })
+                        workoutCatalogError = null
+                        surveyTagsError = null
+                    }
+                    is WorkoutCatalogApiResult.Failure -> {
+                        if (!result.renewedAccessToken.isNullOrBlank()) {
+                            TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refreshToken)
+                        }
+                        exerciseCatalog.clear()
+                        serverTaskCatalog.clear()
+                        serverExerciseCatalog.clear()
+                        workoutCatalogError = result.message
+                        notice = result.message
+                        if (result.httpStatus == 401) requireFreshLogin("Сессия истекла при загрузке тренировок. Войди повторно.")
+                    }
+                }
+                workoutCatalogLoading = false
+            }
+        }
+    }
+
+    LaunchedEffect(currentAccountKey, serverBaseUrl, isGuestSession) {
+        if (isGuestSession) {
+            serverTaskCatalog.clear()
+            serverExerciseCatalog.clear()
+            exerciseCatalog.clear()
+            exerciseCatalog.addAll(demoWorkoutExercises())
+        } else if (currentAccountKey.isNotBlank()) {
+            loadWorkoutCatalog()
+        } else {
+            exerciseCatalog.clear()
+            serverTaskCatalog.clear()
+            serverExerciseCatalog.clear()
+        }
+    }
+
+>>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
     val loadCurrentProfile: () -> Unit = {
         val accessToken = TokenStore.getAccessToken(context)
         val refreshToken = TokenStore.getRefreshToken(context)
@@ -146,6 +397,7 @@ fun AuthApp() {
                     AuthApi.getCurrentUserName(serverBaseUrl, accessToken, refreshToken)
                 }) {
                     is CurrentUserApiResult.Success -> {
+<<<<<<< HEAD
                         currentProfile = result.profile
                         currentUserName = result.profile.displayName
                         if (!result.renewedAccessToken.isNullOrBlank()) {
@@ -155,6 +407,54 @@ fun AuthApp() {
                             .putString(profileDisplayNamePreferenceKey(currentAccountKey.ifBlank { "guest" }), currentUserName)
                             .putString("profile_display_name", currentUserName)
                             .apply()
+=======
+                        if (!result.renewedAccessToken.isNullOrBlank()) {
+                            TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refreshToken)
+                        }
+                        // Height/weight are part of the one-time survey in the 02.12 API contract.
+                        // Keep the editable values in account-scoped preferences because GET /users/me
+                        // is not required to return survey fields.
+                        val suffix = accountPreferenceSuffix(currentAccountKey)
+                        val cachedHeight = preferences.getString("survey_${suffix}_height", "").orEmpty()
+                        val cachedWeight = preferences.getString("survey_${suffix}_weight", "").orEmpty()
+                        currentProfile = result.profile.copy(
+                            height = cachedHeight.ifBlank { result.profile.height },
+                            weight = cachedWeight.ifBlank { result.profile.weight }
+                        )
+                        persistCoinBalance(currentProfile.sportCoins)
+                        currentUserName = currentProfile.displayName
+                        val activeJwt = TokenStore.getAccessToken(context) ?: result.renewedAccessToken ?: accessToken
+                        val activeRefresh = TokenStore.getRefreshToken(context) ?: result.renewedRefreshToken ?: refreshToken
+                        when (val goalResult = withContext(Dispatchers.IO) { AuthApi.getUserGoal(serverBaseUrl, activeJwt, activeRefresh) }) {
+                            is com.sportakus.auth.data.api.GoalApiResult.Success -> {
+                                currentProfile = currentProfile.copy(goal = goalResult.goal.orEmpty())
+                                if (!goalResult.renewedAccessToken.isNullOrBlank()) TokenStore.saveTokens(context, goalResult.renewedAccessToken, goalResult.renewedRefreshToken ?: activeRefresh)
+                            }
+                            is com.sportakus.auth.data.api.GoalApiResult.Failure -> {
+                                val cachedGoal = preferences.getString("survey_${suffix}_goal", "").orEmpty()
+                                currentProfile = currentProfile.copy(goal = currentProfile.goal.ifBlank { cachedGoal })
+                                if (!goalResult.renewedAccessToken.isNullOrBlank()) TokenStore.saveTokens(context, goalResult.renewedAccessToken, goalResult.renewedRefreshToken ?: activeRefresh)
+                            }
+                        }
+                        when (val tagsResult = withContext(Dispatchers.IO) { AuthApi.getRecommendedTags(serverBaseUrl, TokenStore.getAccessToken(context) ?: activeJwt, TokenStore.getRefreshToken(context) ?: activeRefresh) }) {
+                            is com.sportakus.auth.data.api.UserTagIdsApiResult.Success -> {
+                                recommendedProfileTagIds = tagsResult.tagIds.toSet()
+                                if (!tagsResult.renewedAccessToken.isNullOrBlank()) TokenStore.saveTokens(context, tagsResult.renewedAccessToken, tagsResult.renewedRefreshToken ?: activeRefresh)
+                            }
+                            is com.sportakus.auth.data.api.UserTagIdsApiResult.Failure -> {
+                                recommendedProfileTagIds = preferences.getString("survey_${suffix}_recommended_tags", "").orEmpty().split(',').mapNotNull { it.toIntOrNull() }.toSet()
+                            }
+                        }
+                        when (val tagsResult = withContext(Dispatchers.IO) { AuthApi.getExcludedTags(serverBaseUrl, TokenStore.getAccessToken(context) ?: activeJwt, TokenStore.getRefreshToken(context) ?: activeRefresh) }) {
+                            is com.sportakus.auth.data.api.UserTagIdsApiResult.Success -> {
+                                excludedProfileTagIds = tagsResult.tagIds.toSet()
+                                if (!tagsResult.renewedAccessToken.isNullOrBlank()) TokenStore.saveTokens(context, tagsResult.renewedAccessToken, tagsResult.renewedRefreshToken ?: activeRefresh)
+                            }
+                            is com.sportakus.auth.data.api.UserTagIdsApiResult.Failure -> {
+                                excludedProfileTagIds = preferences.getString("survey_${suffix}_excluded_tags", "").orEmpty().split(',').mapNotNull { it.toIntOrNull() }.toSet()
+                            }
+                        }
+>>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
                     }
                     is CurrentUserApiResult.Failure -> {
                         if (!result.renewedAccessToken.isNullOrBlank()) {
@@ -215,42 +515,24 @@ fun AuthApp() {
     var newPassword by rememberSaveable { mutableStateOf("") }
     var confirmPassword by rememberSaveable { mutableStateOf("") }
 
-    // Questionnaire answers are retained locally while the user moves between steps.
-    // New accounts start with unanswered questionnaire fields; no sample personal data is preselected.
-    var questionnaireReasons by rememberSaveable { mutableStateOf("") }
+    // Survey fields exactly match POST /api/users/me/survey.
     var questionnaireHeight by rememberSaveable { mutableStateOf("") }
     var questionnaireWeight by rememberSaveable { mutableStateOf("") }
-    var questionnaireGender by rememberSaveable { mutableStateOf("") }
-    var birthDay by rememberSaveable { mutableStateOf("") }
-    var birthMonth by rememberSaveable { mutableStateOf("") }
-    var birthYear by rememberSaveable { mutableStateOf("") }
-    var questionnaireIntensity by rememberSaveable { mutableStateOf("") }
-    var questionnaireRegularity by rememberSaveable { mutableStateOf("") }
-    var questionnaireVolume by rememberSaveable { mutableStateOf("") }
-    var questionnaireDays by rememberSaveable { mutableStateOf("") }
-    var questionnaireFormats by rememberSaveable { mutableStateOf("") }
-    var questionnaireGoals by rememberSaveable { mutableStateOf("") }
-    var questionnaireMedical by rememberSaveable { mutableStateOf("") }
+    var questionnaireGoal by rememberSaveable { mutableStateOf("") }
+    var recommendedTagIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var excludedTagIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
 
-    // Start a fresh questionnaire for a newly registered account. Completion is
-    // tracked per account, not globally on the device.
     val resetQuestionnaireAnswers: () -> Unit = {
-        questionnaireReasons = ""
         questionnaireHeight = ""
         questionnaireWeight = ""
-        questionnaireGender = ""
-        birthDay = ""
-        birthMonth = ""
-        birthYear = ""
-        questionnaireIntensity = ""
-        questionnaireRegularity = ""
-        questionnaireVolume = ""
-        questionnaireDays = ""
-        questionnaireFormats = ""
-        questionnaireGoals = ""
-        questionnaireMedical = ""
+        questionnaireGoal = ""
+        recommendedTagIds = emptySet()
+        excludedTagIds = emptySet()
+        surveyTagCatalog.clear()
+        surveyTagsError = null
     }
 
+<<<<<<< HEAD
     // Kept as a no-op for compatibility with existing screen signatures.
     val toggleTheme: () -> Unit = {}
     val completeOnboarding: () -> Unit = {
@@ -276,22 +558,92 @@ fun AuthApp() {
             .putString("profile_display_name", currentUserName)
             .apply()
         destination = AuthDestination.MAIN_APP
+=======
+    val submitUserSurvey: () -> Unit = {
+        val height = questionnaireHeight.toIntOrNull()
+        val weight = questionnaireWeight.toIntOrNull()
+        when {
+            height == null || height !in 0..300 -> notice = "Укажите рост целым числом от 0 до 300 см."
+            weight == null || weight !in 0..700 -> notice = "Укажите вес целым числом от 0 до 700 кг."
+            surveySubmitting -> Unit
+            else -> {
+                val jwt = TokenStore.getAccessToken(context)
+                val refresh = TokenStore.getRefreshToken(context)
+                if (jwt.isNullOrBlank()) {
+                    notice = "Для отправки анкеты необходимо войти в аккаунт."
+                    destination = AuthDestination.LOGIN
+                } else {
+                    notice = null
+                    surveySubmitting = true
+                    coroutineScope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            AuthApi.createUserSurvey(
+                                baseUrl = serverBaseUrl,
+                                jwt = jwt,
+                                storedRefreshToken = refresh,
+                                survey = UserSurveyRequest(
+                                    weight = weight,
+                                    height = height,
+                                    goal = questionnaireGoal.trim().takeIf { it.isNotBlank() },
+                                    recommendedTagsId = recommendedTagIds.toList(),
+                                    excludedTagsId = excludedTagIds.toList()
+                                )
+                            )
+                        }
+                        surveySubmitting = false
+                        when (result) {
+                            is SurveyApiResult.Success -> {
+                                if (!result.renewedAccessToken.isNullOrBlank()) {
+                                    TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                }
+                                val suffix = accountPreferenceSuffix(currentAccountKey)
+                                preferences.edit()
+                                    .putBoolean(questionnaireCompletedPreferenceKey(currentAccountKey), true)
+                                    .putBoolean("questionnaire_completed", true)
+                                    .putString("survey_${suffix}_height", height.toString())
+                                    .putString("survey_${suffix}_weight", weight.toString())
+                                    .putString("survey_${suffix}_goal", questionnaireGoal.trim())
+                                    .putString("survey_${suffix}_recommended_tags", recommendedTagIds.sorted().joinToString(","))
+                                    .putString("survey_${suffix}_excluded_tags", excludedTagIds.sorted().joinToString(","))
+                                    .apply()
+                                currentProfile = currentProfile.copy(height = height.toString(), weight = weight.toString(), goal = questionnaireGoal.trim())
+                                recommendedProfileTagIds = recommendedTagIds
+                                excludedProfileTagIds = excludedTagIds
+                                destination = AuthDestination.MAIN_APP
+                                notice = null
+                            }
+                            is SurveyApiResult.Failure -> {
+                                if (!result.renewedAccessToken.isNullOrBlank()) {
+                                    TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                }
+                                val details = result.fieldErrors.values.flatten().distinct().joinToString("\n")
+                                notice = if (details.isBlank()) result.message else "${result.message}\n$details"
+                                if (result.httpStatus == 401) requireFreshLogin("Сессия истекла при отправке анкеты. Войди повторно.")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+>>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
     }
+
+    // Intro is optional and is not the server survey. A guest may leave it without
+    // submitting authenticated survey data.
+    val completeIntroWithoutSurvey: () -> Unit = {
+        destination = if (isGuestSession) AuthDestination.GUEST_HOME else AuthDestination.QUESTION_BODY
+    }
+
+    val toggleTheme: () -> Unit = {}
 
     val navigateBack: () -> Unit = {
         destination = when (destination) {
             AuthDestination.SPLASH -> AuthDestination.SPLASH
             AuthDestination.SAFETY_NOTE -> AuthDestination.SPLASH
             AuthDestination.INTRO -> AuthDestination.SAFETY_NOTE
-            AuthDestination.QUESTION_REASON -> AuthDestination.AUTH_WELCOME
-            AuthDestination.QUESTION_BODY -> AuthDestination.QUESTION_REASON
-            AuthDestination.QUESTION_BIRTH -> AuthDestination.QUESTION_BODY
-            AuthDestination.QUESTION_INTENSITY -> AuthDestination.QUESTION_BIRTH
-            AuthDestination.QUESTION_REGULARITY -> AuthDestination.QUESTION_INTENSITY
-            AuthDestination.QUESTION_VOLUME -> AuthDestination.QUESTION_REGULARITY
-            AuthDestination.QUESTION_FORMAT -> AuthDestination.QUESTION_VOLUME
-            AuthDestination.QUESTION_GOALS -> AuthDestination.QUESTION_FORMAT
-            AuthDestination.QUESTION_MEDICAL -> AuthDestination.QUESTION_GOALS
+            AuthDestination.QUESTION_BODY -> AuthDestination.AUTH_WELCOME
+            AuthDestination.QUESTION_GOAL -> AuthDestination.QUESTION_BODY
+            AuthDestination.QUESTION_TAGS -> AuthDestination.QUESTION_GOAL
             AuthDestination.AUTH_WELCOME -> AuthDestination.SPLASH
             AuthDestination.LOGIN -> AuthDestination.AUTH_WELCOME
             AuthDestination.REGISTER -> AuthDestination.AUTH_WELCOME
@@ -307,6 +659,17 @@ fun AuthApp() {
             AuthDestination.WORKOUT_DETAIL -> AuthDestination.MAIN_APP
             AuthDestination.ADMIN_LIST -> AuthDestination.MAIN_APP
             AuthDestination.ADMIN_EDITOR -> AuthDestination.ADMIN_LIST
+<<<<<<< HEAD
+=======
+            AuthDestination.ADMIN_EXERCISES -> AuthDestination.ADMIN_LIST
+            AuthDestination.ADMIN_EXERCISE_EDITOR -> AuthDestination.ADMIN_EXERCISES
+            AuthDestination.ADMIN_COMPOSITION -> AuthDestination.ADMIN_LIST
+            AuthDestination.ADMIN_TAG_LIST -> AuthDestination.MAIN_APP
+            AuthDestination.ADMIN_TAG_EDITOR -> AuthDestination.ADMIN_TAG_LIST
+            AuthDestination.PARTNERS -> AuthDestination.MAIN_APP
+            AuthDestination.PARTNER_DETAILS -> AuthDestination.PARTNERS
+            AuthDestination.PARTNER_EDITOR -> AuthDestination.PARTNERS
+>>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
         }
     }
 
@@ -379,6 +742,7 @@ fun AuthApp() {
                     loginSubmitting = false
                     when (result) {
                         is LoginApiResult.Success -> {
+                            mainReturnToShop = false
                             TokenStore.saveTokens(context, result.jwt, result.refreshToken)
                             isGuestSession = false
                             val tokenIdentity = jwtAccountIdentity(result.jwt, loginIdentifier)
@@ -398,7 +762,7 @@ fun AuthApp() {
                                 AuthDestination.MAIN_APP
                             } else {
                                 resetQuestionnaireAnswers()
-                                AuthDestination.QUESTION_REASON
+                                AuthDestination.QUESTION_BODY
                             }
                             notice = null
                         }
@@ -415,6 +779,7 @@ fun AuthApp() {
         }
     }
 
+<<<<<<< HEAD
     LaunchedEffect(destination) {
         if (destination == AuthDestination.SPLASH) {
             // Every app launch begins with the persisted theme selection.
@@ -424,6 +789,114 @@ fun AuthApp() {
                     AuthDestination.AUTH_WELCOME
                 } else {
                     AuthDestination.SAFETY_NOTE
+=======
+    LaunchedEffect(Unit) {
+        // Keep the branded splash visible briefly, then restore the persisted session.
+        // SharedPreferences survives process death; refreshing here makes the saved
+        // refresh token usable even when the previous JWT has expired.
+        delay(1200)
+        if (destination != AuthDestination.SPLASH) return@LaunchedEffect
+
+        val storedRefreshToken = TokenStore.getRefreshToken(context)
+        if (storedRefreshToken.isNullOrBlank()) {
+            destination = if (preferences.getBoolean("safety_note_seen", false)) {
+                AuthDestination.AUTH_WELCOME
+            } else {
+                AuthDestination.SAFETY_NOTE
+            }
+            return@LaunchedEffect
+        }
+
+        when (val refreshResult = withContext(Dispatchers.IO) {
+            AuthApi.refreshAccessToken(serverBaseUrl, storedRefreshToken)
+        }) {
+            is com.sportakus.auth.data.api.RefreshTokenApiResult.Success -> {
+                // Persist the rotated pair immediately: the old refresh token may no
+                // longer be accepted after a successful refresh exchange.
+                TokenStore.saveTokens(context, refreshResult.accessToken, refreshResult.refreshToken)
+                isGuestSession = false
+
+                val savedIdentity = preferences.getString("active_account_identity", "").orEmpty()
+                currentAccountKey = savedIdentity.ifBlank {
+                    jwtAccountIdentity(refreshResult.accessToken, currentUserName.ifBlank { "account" })
+                }
+                if (savedIdentity.isBlank()) {
+                    preferences.edit().putString("active_account_identity", currentAccountKey).apply()
+                }
+                // Fetch the real account profile. A temporary profile endpoint/network
+                // failure must not discard a valid refreshed authentication session.
+                when (val profileResult = withContext(Dispatchers.IO) {
+                    AuthApi.getCurrentUserName(serverBaseUrl, refreshResult.accessToken, refreshResult.refreshToken)
+                }) {
+                    is CurrentUserApiResult.Success -> {
+                        currentProfile = profileResult.profile
+                        persistCoinBalance(currentProfile.sportCoins)
+                        currentUserName = currentProfile.displayName
+                        if (!profileResult.renewedAccessToken.isNullOrBlank()) {
+                            TokenStore.saveTokens(
+                                context,
+                                profileResult.renewedAccessToken,
+                                profileResult.renewedRefreshToken ?: refreshResult.refreshToken
+                            )
+                        }
+                    }
+                    is CurrentUserApiResult.Failure -> {
+                        if (!profileResult.renewedAccessToken.isNullOrBlank()) {
+                            TokenStore.saveTokens(
+                                context,
+                                profileResult.renewedAccessToken,
+                                profileResult.renewedRefreshToken ?: refreshResult.refreshToken
+                            )
+                        }
+                        if (profileResult.httpStatus == 401) {
+                            TokenStore.clear(context)
+                            preferences.edit().remove("active_account_identity").apply()
+                            currentAccountKey = ""
+                            notice = "Сессия больше не действительна. Войди в аккаунт повторно."
+                            destination = AuthDestination.AUTH_WELCOME
+                            return@LaunchedEffect
+                        }
+                        // Keep the session; profile details can be reloaded when the
+                        // backend becomes available again.
+                        currentUserName = currentProfile.displayName
+                        notice = "Не удалось обновить данные профиля. Авторизация сохранена. ${profileResult.message}"
+                    }
+                }
+
+                val questionnaireDone = preferences.getBoolean(
+                    questionnaireCompletedPreferenceKey(currentAccountKey), false
+                )
+                destination = if (questionnaireDone) AuthDestination.MAIN_APP else AuthDestination.QUESTION_BODY
+            }
+            is com.sportakus.auth.data.api.RefreshTokenApiResult.Failure -> {
+                if (refreshResult.httpStatus == 401) {
+                    TokenStore.clear(context)
+                    preferences.edit().remove("active_account_identity").apply()
+                    currentAccountKey = ""
+                    currentProfile = UserProfile()
+                    currentUserName = ""
+                    notice = "Срок действия сессии истёк. Войди в аккаунт повторно."
+                    destination = if (preferences.getBoolean("safety_note_seen", false)) {
+                        AuthDestination.AUTH_WELCOME
+                    } else {
+                        AuthDestination.SAFETY_NOTE
+                    }
+                } else {
+                    // A network/server outage is not proof that the refresh token is
+                    // invalid. Retain both tokens and let the user continue to the app;
+                    // subsequent protected requests will retry refresh on HTTP 401.
+                    currentAccountKey = preferences.getString("active_account_identity", "").orEmpty()
+                    currentUserName = currentProfile.displayName
+                    notice = "Не удалось проверить сохранённую сессию. Токены сохранены, повторная проверка будет выполнена при следующем запросе. ${refreshResult.message}"
+                    val questionnaireDone = currentAccountKey.isNotBlank() && preferences.getBoolean(
+                        questionnaireCompletedPreferenceKey(currentAccountKey), false
+                    )
+                    destination = when {
+                        questionnaireDone -> AuthDestination.MAIN_APP
+                        currentAccountKey.isNotBlank() -> AuthDestination.QUESTION_BODY
+                        else -> AuthDestination.AUTH_WELCOME
+                    }
+>>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
                 }
             }
         }
@@ -462,20 +935,8 @@ fun AuthApp() {
                         }
 
                         AuthDestination.INTRO -> IntroScreen(
-                            onStart = { destination = AuthDestination.QUESTION_REASON },
-                            onSkip = completeOnboarding
-                        )
-
-                        AuthDestination.QUESTION_REASON -> QuestionnaireOptionsScreen(
-                            question = "Какова основная причина, по которой вы решили присоединиться к Спортакус?",
-                            options = listOf("Фитнес", "Мотивация", "Дисциплина", "Общение", "Здоровье", "Самостоятельность", "Антистресс", "Цель", "ЗОЖ", "Результат", "Геймификация", "Рейтинг"),
-                            selectedEncoded = questionnaireReasons,
-                            onSelectionChange = { questionnaireReasons = it },
-                            progress = 1,
-                            onBack = navigateBack,
-                            onNext = { destination = AuthDestination.QUESTION_BODY },
-                            chips = true,
-                            multiple = true
+                            onStart = { destination = AuthDestination.QUESTION_BODY },
+                            onSkip = completeIntroWithoutSurvey
                         )
 
                         AuthDestination.QUESTION_BODY -> BodyMetricsScreen(
@@ -483,108 +944,40 @@ fun AuthApp() {
                             onHeightChange = { questionnaireHeight = it },
                             weight = questionnaireWeight,
                             onWeightChange = { questionnaireWeight = it },
+                            progress = 1,
+                            onBack = navigateBack,
+                            onNext = { destination = AuthDestination.QUESTION_GOAL }
+                        )
+
+                        AuthDestination.QUESTION_GOAL -> SurveyGoalScreen(
+                            goal = questionnaireGoal,
+                            onGoalChange = { questionnaireGoal = it },
                             progress = 2,
                             onBack = navigateBack,
-                            onNext = { destination = AuthDestination.QUESTION_BIRTH }
+                            onNext = { destination = AuthDestination.QUESTION_TAGS; loadSurveyTags() },
+                            onSkip = { questionnaireGoal = ""; destination = AuthDestination.QUESTION_TAGS; loadSurveyTags() }
                         )
 
-                        AuthDestination.QUESTION_BIRTH -> BirthDateScreen(
-                            day = birthDay,
-                            month = birthMonth,
-                            year = birthYear,
-                            gender = questionnaireGender,
-                            onGenderChange = { questionnaireGender = it },
-                            onDateChange = { d, m, y -> birthDay = d; birthMonth = m; birthYear = y },
-                            progress = 2,
-                            onBack = navigateBack,
-                            onNext = { destination = AuthDestination.QUESTION_INTENSITY }
-                        )
-
-                        AuthDestination.QUESTION_INTENSITY -> QuestionnaireOptionsScreen(
-                            question = "Как часто вы занимались физической активностью в течение последнего месяца?",
-                            categoryLabel = "Интенсивность",
-                            screenTitle = "Расскажите о себе",
-                            options = listOf("Практически не занимался(-ась)", "Несколько раз за месяц", "Примерно 1–2 раза в неделю", "Примерно 3–4 раза в неделю", "5 раз в неделю или чаще"),
-                            selectedEncoded = questionnaireIntensity,
-                            onSelectionChange = { questionnaireIntensity = it.substringBefore('|') },
+                        AuthDestination.QUESTION_TAGS -> SurveyTagsScreen(
+                            tags = surveyTagCatalog.toList(),
+                            recommendedTagIds = recommendedTagIds,
+                            excludedTagIds = excludedTagIds,
+                            isLoading = surveyTagsLoading,
+                            errorMessage = surveyTagsError,
                             progress = 3,
                             onBack = navigateBack,
-                            onNext = { destination = AuthDestination.QUESTION_REGULARITY },
-                            collapsibleOptions = true
-                        )
-
-                        AuthDestination.QUESTION_REGULARITY -> QuestionnaireOptionsScreen(
-                            question = "Насколько регулярно вы занимались раньше?",
-                            categoryLabel = "Регулярность",
-                            screenTitle = "Расскажите о себе",
-                            options = listOf("Не занимался(-ась) регулярно", "Был опыт занятий, но сейчас сделал(-а) перерыв", "Занимаюсь время от времени", "Занимаюсь регулярно на протяжении длительного времени"),
-                            selectedEncoded = questionnaireRegularity,
-                            onSelectionChange = { questionnaireRegularity = it.substringBefore('|') },
-                            progress = 3,
-                            onBack = navigateBack,
-                            onNext = { destination = AuthDestination.QUESTION_VOLUME },
-                            collapsibleOptions = true
-                        )
-
-                        AuthDestination.QUESTION_VOLUME -> QuestionnaireOptionsScreen(
-                            question = "Какой объём отдельного задания вам комфортно начать выполнять и сколько дней в неделю вы хотели бы выделять на задания?",
-                            categoryLabel = "Объём",
-                            screenTitle = "Расскажите о себе",
-                            options = listOf("До 5 минут", "5–10 минут", "Более 20 минут", "Пока не знаю — хочу начать с самого простого варианта"),
-                            selectedEncoded = questionnaireVolume,
-                            onSelectionChange = { questionnaireVolume = it.substringBefore('|') },
-                            progress = 3,
-                            onBack = navigateBack,
-                            onNext = { destination = AuthDestination.QUESTION_FORMAT },
-                            secondCategoryLabel = "Количество в неделю",
-                            secondOptions = listOf("1 день в неделю", "2 дня в неделю", "3 дня в неделю", "4 дня в неделю", "5 дней в неделю", "6–7 дней в неделю"),
-                            secondSelectedEncoded = questionnaireDays,
-                            onSecondSelectionChange = { questionnaireDays = it },
-                            collapsibleOptions = true
-                        )
-
-                        AuthDestination.QUESTION_FORMAT -> QuestionnaireOptionsScreen(
-                            question = "Какие ограничения формата заданий вы хотите установить?",
-                            categoryLabel = "Ограничения",
-                            screenTitle = "Расскажите о себе",
-                            options = listOf("Без прыжков", "Без бега", "Без спортивного оборудования", "Самостоятельно выбирать тип", "Заниматься на улице", "Заниматься дома", "Другое"),
-                            selectedEncoded = questionnaireFormats,
-                            onSelectionChange = { questionnaireFormats = it },
-                            progress = 4,
-                            onBack = navigateBack,
-                            onNext = { destination = AuthDestination.QUESTION_GOALS },
-                            onSkip = { destination = AuthDestination.QUESTION_GOALS },
-                            chips = true,
-                            multiple = true,
-                            collapsibleOptions = true,
-                            showCollapsedSelectionSummary = false
-                        )
-
-                        AuthDestination.QUESTION_GOALS -> QuestionnaireOptionsScreen(
-                            question = "Какую цель вы хотите поставить перед собой?",
-                            description = "Можно выбрать до двух вариантов",
-                            options = listOf("Больше двигаться", "Сформировать регулярную привычку", "Чаще делать активные перерывы", "Поддерживать регулярность занятий", "Получать СпортКоины ✦", "Отслеживать собственный прогресс", "Другая цель"),
-                            selectedEncoded = questionnaireGoals,
-                            onSelectionChange = { questionnaireGoals = it },
-                            progress = 4,
-                            onBack = navigateBack,
-                            onNext = { destination = AuthDestination.QUESTION_MEDICAL },
-                            onSkip = { destination = AuthDestination.QUESTION_MEDICAL },
-                            multiple = true,
-                            maxSelections = 2
-                        )
-
-                        AuthDestination.QUESTION_MEDICAL -> QuestionnaireOptionsScreen(
-                            question = "Есть ли у вас ограничения на физическую активность, которые установил медицинский специалист?",
-                            categoryLabel = "Ограничения",
-                            screenTitle = "Расскажите о себе",
-                            options = listOf("Нет известных мне ограничений", "Да, ограничения есть", "Не уверен(-а)", "Не хочу отвечать на этот вопрос"),
-                            selectedEncoded = questionnaireMedical,
-                            onSelectionChange = { questionnaireMedical = it.substringBefore('|') },
-                            progress = 5,
-                            onBack = navigateBack,
-                            onNext = completeOnboarding,
-                            collapsibleOptions = true
+                            onRetry = loadSurveyTags,
+                            onToggleRecommended = { id ->
+                                recommendedTagIds = if (id in recommendedTagIds) recommendedTagIds - id else recommendedTagIds + id
+                                excludedTagIds = excludedTagIds - id
+                            },
+                            onToggleExcluded = { id ->
+                                excludedTagIds = if (id in excludedTagIds) excludedTagIds - id else excludedTagIds + id
+                                recommendedTagIds = recommendedTagIds - id
+                            },
+                            onNext = submitUserSurvey,
+                            onSkip = submitUserSurvey,
+                            isSubmitting = surveySubmitting
                         )
 
                         AuthDestination.AUTH_WELCOME -> AuthWelcomeScreen(
@@ -768,6 +1161,7 @@ fun AuthApp() {
                                             registrationSubmitting = false
                                             when (result) {
                                                 is RegisterApiResult.Success -> {
+                                                    mainReturnToShop = false
                                                     TokenStore.saveTokens(context, result.jwt, result.refreshToken)
                                                     isGuestSession = false
                                                     currentAccountKey = jwtAccountIdentity(result.jwt, registrationEmail)
@@ -793,7 +1187,7 @@ fun AuthApp() {
                                                         AuthDestination.MAIN_APP
                                                     } else {
                                                         resetQuestionnaireAnswers()
-                                                        AuthDestination.QUESTION_REASON
+                                                        AuthDestination.QUESTION_BODY
                                                     }
                                                     notice = null
                                                 }
@@ -1031,10 +1425,24 @@ fun AuthApp() {
                         AuthDestination.MAIN_APP -> MainAppScreen(
                             username = currentUserName,
                             profile = currentProfile,
+                            profileTags = surveyTagCatalog.toList(),
+                            recommendedTagIds = recommendedProfileTagIds,
+                            excludedTagIds = excludedProfileTagIds,
                             exercises = exerciseCatalog.toList(),
+                            workoutCatalogLoading = workoutCatalogLoading,
+                            workoutCatalogError = workoutCatalogError,
+                            favoriteExerciseIds = favoriteExerciseIds,
+                            startOnShop = mainReturnToShop,
+                            coinBalanceHistory = currentProfile.coinBalanceHistory.ifEmpty { coinBalanceHistory },
+                            streakDays = streakDays,
+                            shopProducts = shopProducts.toList(),
+                            partners = partnerCatalog.toList(),
                             activeWorkoutTitle = activeWorkoutTitle,
                             activeWorkoutSeconds = activeWorkoutSeconds,
                             onFinishWorkout = {
+                                if (!activeWorkoutTitle.isNullOrBlank()) {
+                                    streakDays = recordCompletedWorkout(preferences, currentAccountKey)
+                                }
                                 activeWorkoutTitle = null
                                 activeWorkoutSeconds = 0
                             },
@@ -1043,7 +1451,83 @@ fun AuthApp() {
                                 selectedExerciseId = id
                                 destination = AuthDestination.WORKOUT_DETAIL
                             },
+                            onToggleFavorite = toggleFavorite,
                             onOpenAdmin = { destination = AuthDestination.ADMIN_LIST },
+<<<<<<< HEAD
+=======
+                            onOpenTagAdmin = {
+                                if (jwtHasAdminRole(TokenStore.getAccessToken(context))) {
+                                    tagAdminMessage = null
+                                    destination = AuthDestination.ADMIN_TAG_LIST
+                                    loadSurveyTags()
+                                } else {
+                                    notice = "Управление тегами доступно только пользователям с ролью ADMIN."
+                                }
+                            },
+                            onOpenPartners = {
+                                mainReturnToShop = true
+                                partnerMessage = null
+                                destination = AuthDestination.PARTNERS
+                                loadPartners()
+                            },
+                            onAddPartner = {
+                                mainReturnToShop = true
+                                if (jwtHasAdminRole(TokenStore.getAccessToken(context))) {
+                                    selectedPartner = null
+                                    partnerMessage = null
+                                    loadPartners()
+                                    destination = AuthDestination.PARTNER_EDITOR
+                                } else {
+                                    notice = "Добавление партнёров доступно только пользователям с ролью ADMIN."
+                                }
+                            },
+                            onOpenShop = { loadPartners() },
+                            onConsumeStartOnShop = { mainReturnToShop = false },
+                            onSaveShopProduct = { product ->
+                                val index = shopProducts.indexOfFirst { it.id == product.id }
+                                if (index >= 0) shopProducts[index] = product else shopProducts.add(0, product)
+                                persistShopProducts()
+                                notice = "Товар сохранён на этом устройстве. Серверный API магазина пока не подключён."
+                            },
+                            onDeleteShopProduct = { product ->
+                                shopProducts.removeAll { it.id == product.id }
+                                persistShopProducts()
+                            },
+                            onToggleShopProductVisibility = { product ->
+                                val index = shopProducts.indexOfFirst { it.id == product.id }
+                                if (index >= 0) {
+                                    shopProducts[index] = product.copy(published = !product.published)
+                                    persistShopProducts()
+                                }
+                            },
+                            onRequestEmailCode = { newEmail, completed ->
+                                val jwt = TokenStore.getAccessToken(context)
+                                val refresh = TokenStore.getRefreshToken(context)
+                                if (jwt.isNullOrBlank()) {
+                                    completed(false, "Сессия не найдена. Войди в аккаунт повторно.")
+                                } else {
+                                    coroutineScope.launch {
+                                        when (val result = withContext(Dispatchers.IO) {
+                                            AuthApi.requestCurrentUserEmailConfirmation(serverBaseUrl, jwt, refresh, newEmail)
+                                        }) {
+                                            is AuthActionApiResult.Success -> {
+                                                if (!result.renewedAccessToken.isNullOrBlank()) {
+                                                    TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                                }
+                                                completed(true, "Код отправлен. Он действует 15 минут.")
+                                            }
+                                            is AuthActionApiResult.Failure -> {
+                                                if (!result.renewedAccessToken.isNullOrBlank()) {
+                                                    TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                                }
+                                                if (result.httpStatus == 401) requireFreshLogin(result.message)
+                                                completed(false, result.message)
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+>>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
                             onLogout = {
                                 val accessToken = TokenStore.getAccessToken(context)
                                 val refreshToken = TokenStore.getRefreshToken(context)
@@ -1056,6 +1540,7 @@ fun AuthApp() {
                                     TokenStore.clear(context)
                                     isGuestSession = false
                                     currentAccountKey = ""
+                                    mainReturnToShop = false
                                     currentProfile = UserProfile()
                                     currentUserName = ""
                                     activeWorkoutTitle = null
@@ -1064,13 +1549,23 @@ fun AuthApp() {
                                     destination = AuthDestination.AUTH_WELCOME
                                 }
                             },
+<<<<<<< HEAD
                             onProfileSave = { updatedProfile, onCompleted ->
                                 val accessToken = TokenStore.getAccessToken(context)
                                 if (accessToken.isNullOrBlank()) {
                                     notice = "Для сохранения профиля необходимо войти в аккаунт."
                                     onCompleted(false)
+=======
+                            onProfileSave = { update, recommendedIds, excludedIds, onCompleted ->
+                                val tagsChanged = recommendedIds != recommendedProfileTagIds || excludedIds != excludedProfileTagIds
+                                if (profileSaving) {
+                                    onCompleted(false, "Сохранение уже выполняется.")
+                                } else if (!update.hasChanges && !tagsChanged) {
+                                    onCompleted(true, "Изменений нет.")
+>>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
                                 } else {
                                     coroutineScope.launch {
+<<<<<<< HEAD
                                         when (val result = withContext(Dispatchers.IO) {
                                             AuthApi.updateCurrentUserProfile(serverBaseUrl, accessToken, updatedProfile, TokenStore.getRefreshToken(context))
                                         }) {
@@ -1089,6 +1584,112 @@ fun AuthApp() {
                                             is AuthActionApiResult.Failure -> {
                                                 if (!result.renewedAccessToken.isNullOrBlank()) {
                                                     TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: TokenStore.getRefreshToken(context))
+=======
+                                        var saveSucceeded = true
+                                        var saveMessage = "Профиль сохранён."
+                                        val jwt = TokenStore.getAccessToken(context)
+                                        var refresh = TokenStore.getRefreshToken(context)
+                                        val suffix = accountPreferenceSuffix(currentAccountKey)
+                                        if (jwt.isNullOrBlank()) {
+                                            saveSucceeded = false
+                                            saveMessage = "Сессия не найдена. Войди в аккаунт повторно."
+                                        } else {
+                                            fun storeRenewedTokens(access: String?, rotatedRefresh: String?) {
+                                                if (!access.isNullOrBlank()) {
+                                                    TokenStore.saveTokens(context, access, rotatedRefresh ?: refresh)
+                                                    refresh = rotatedRefresh ?: refresh
+                                                }
+                                            }
+
+                                            // Height and weight belong to the one-time survey endpoint.
+                                            // They are saved locally per account because the 02.12 API
+                                            // does not define a profile-edit endpoint for these values.
+                                            val localEditor = preferences.edit()
+                                            update.height?.let { localEditor.putString("survey_${suffix}_height", it.toString()) }
+                                            update.weight?.let { localEditor.putString("survey_${suffix}_weight", it.toString()) }
+                                            localEditor.apply()
+                                            currentProfile = currentProfile.copy(
+                                                height = update.height?.toString() ?: currentProfile.height,
+                                                weight = update.weight?.toString() ?: currentProfile.weight
+                                            )
+
+                                            // The goal has its own PUT endpoint and must not be sent to /users/me.
+                                            if (update.goal != null) {
+                                                when (val result = withContext(Dispatchers.IO) {
+                                                    AuthApi.updateUserGoal(serverBaseUrl, TokenStore.getAccessToken(context) ?: jwt, TokenStore.getRefreshToken(context) ?: refresh, update.goal)
+                                                }) {
+                                                    is SurveyApiResult.Success -> {
+                                                        storeRenewedTokens(result.renewedAccessToken, result.renewedRefreshToken)
+                                                        currentProfile = currentProfile.copy(goal = update.goal.orEmpty())
+                                                        preferences.edit().putString("survey_${suffix}_goal", update.goal.orEmpty()).apply()
+                                                    }
+                                                    is SurveyApiResult.Failure -> {
+                                                        saveSucceeded = false
+                                                        saveMessage = result.message
+                                                        storeRenewedTokens(result.renewedAccessToken, result.renewedRefreshToken)
+                                                        if (result.httpStatus == 401) requireFreshLogin(result.message)
+                                                    }
+                                                }
+                                            }
+
+                                            // Only account identity/contact/password fields are sent to PUT /users/me.
+                                            val accountUpdate = update.copy(weight = null, height = null, goal = null)
+                                            if (saveSucceeded && accountUpdate.hasChanges) {
+                                                when (val result = withContext(Dispatchers.IO) {
+                                                    AuthApi.updateCurrentUserProfile(serverBaseUrl, TokenStore.getAccessToken(context) ?: jwt, accountUpdate, TokenStore.getRefreshToken(context) ?: refresh)
+                                                }) {
+                                                    is AuthActionApiResult.Success -> {
+                                                        storeRenewedTokens(result.renewedAccessToken, result.renewedRefreshToken)
+                                                        currentProfile = currentProfile.copy(
+                                                            login = accountUpdate.newLogin ?: currentProfile.login,
+                                                            nickname = accountUpdate.newNickname ?: currentProfile.nickname,
+                                                            email = accountUpdate.newEmail ?: currentProfile.email,
+                                                            phone = accountUpdate.newPhone ?: currentProfile.phone
+                                                        )
+                                                    }
+                                                    is AuthActionApiResult.Failure -> {
+                                                        saveSucceeded = false
+                                                        saveMessage = result.message
+                                                        storeRenewedTokens(result.renewedAccessToken, result.renewedRefreshToken)
+                                                        if (result.httpStatus == 401) requireFreshLogin(result.message)
+                                                    }
+                                                }
+                                            }
+
+                                            // Save recommended and excluded tag selections to their dedicated endpoints.
+                                            if (saveSucceeded && recommendedIds != recommendedProfileTagIds) {
+                                                when (val result = withContext(Dispatchers.IO) {
+                                                    AuthApi.updateRecommendedTags(serverBaseUrl, TokenStore.getAccessToken(context) ?: jwt, TokenStore.getRefreshToken(context) ?: refresh, recommendedIds.toList())
+                                                }) {
+                                                    is SurveyApiResult.Success -> {
+                                                        storeRenewedTokens(result.renewedAccessToken, result.renewedRefreshToken)
+                                                        recommendedProfileTagIds = recommendedIds
+                                                        preferences.edit().putString("survey_${suffix}_recommended_tags", recommendedIds.sorted().joinToString(",")).apply()
+                                                    }
+                                                    is SurveyApiResult.Failure -> {
+                                                        saveSucceeded = false
+                                                        saveMessage = result.message
+                                                        storeRenewedTokens(result.renewedAccessToken, result.renewedRefreshToken)
+                                                        if (result.httpStatus == 401) requireFreshLogin(result.message)
+                                                    }
+                                                }
+                                            }
+                                            if (saveSucceeded && excludedIds != excludedProfileTagIds) {
+                                                when (val result = withContext(Dispatchers.IO) {
+                                                    AuthApi.updateExcludedTags(serverBaseUrl, TokenStore.getAccessToken(context) ?: jwt, TokenStore.getRefreshToken(context) ?: refresh, excludedIds.toList())
+                                                }) {
+                                                    is SurveyApiResult.Success -> {
+                                                        storeRenewedTokens(result.renewedAccessToken, result.renewedRefreshToken)
+                                                        excludedProfileTagIds = excludedIds
+                                                        preferences.edit().putString("survey_${suffix}_excluded_tags", excludedIds.sorted().joinToString(",")).apply()
+                                                    }
+                                                    is SurveyApiResult.Failure -> {
+                                                        saveSucceeded = false
+                                                        saveMessage = result.message
+                                                        storeRenewedTokens(result.renewedAccessToken, result.renewedRefreshToken)
+                                                        if (result.httpStatus == 401) requireFreshLogin(result.message)
+                                                    }
+>>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
                                                 }
                                                 if (result.httpStatus == 401) {
                                                     TokenStore.clear(context)
@@ -1098,6 +1699,14 @@ fun AuthApp() {
                                                 onCompleted(false)
                                             }
                                         }
+<<<<<<< HEAD
+=======
+
+                                        currentUserName = currentProfile.displayName
+                                        notice = if (saveSucceeded) null else saveMessage
+                                        profileSaving = false
+                                        onCompleted(saveSucceeded, saveMessage)
+>>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
                                     }
                                 }
                             }
@@ -1110,6 +1719,8 @@ fun AuthApp() {
                             } else {
                                 WorkoutDetailScreen(
                                     exercise = exercise,
+                                    isFavorite = exercise.id in favoriteExerciseIds,
+                                    onToggleFavorite = { toggleFavorite(exercise.id) },
                                     onBack = { destination = AuthDestination.MAIN_APP },
                                     onStart = {
                                         activeWorkoutTitle = exercise.title
@@ -1120,36 +1731,446 @@ fun AuthApp() {
                             }
                         }
 
-                        AuthDestination.ADMIN_LIST -> AdminExerciseListScreen(
-                            exercises = exerciseCatalog.toList(),
+                        AuthDestination.ADMIN_LIST -> AdminTasksScreen(
+                            tasks = serverTaskCatalog.toList(),
+                            isLoading = workoutCatalogLoading,
+                            message = adminCatalogMessage ?: workoutCatalogError,
                             onBack = { destination = AuthDestination.MAIN_APP },
-                            onAdd = { editingExerciseId = null; destination = AuthDestination.ADMIN_EDITOR },
-                            onEdit = { id -> editingExerciseId = id; destination = AuthDestination.ADMIN_EDITOR },
-                            onToggleVisibility = { id ->
-                                val index = exerciseCatalog.indexOfFirst { it.id == id }
-                                if (index >= 0) {
-                                    exerciseCatalog[index] = exerciseCatalog[index].copy(published = !exerciseCatalog[index].published)
-                                    persistExerciseCatalog()
+                            onRefresh = loadWorkoutCatalog,
+                            onOpenExercises = { adminCatalogMessage = null; destination = AuthDestination.ADMIN_EXERCISES },
+                            onAdd = { selectedAdminTask = null; adminCatalogMessage = null; destination = AuthDestination.ADMIN_EDITOR },
+                            onEdit = { task -> selectedAdminTask = task; adminCatalogMessage = null; destination = AuthDestination.ADMIN_EDITOR },
+                            onComposition = { task -> selectedAdminTask = task; adminCatalogMessage = null; destination = AuthDestination.ADMIN_COMPOSITION },
+                            onDelete = { task ->
+                                val jwt = TokenStore.getAccessToken(context)
+                                val refresh = TokenStore.getRefreshToken(context)
+                                if (jwt.isNullOrBlank() || !jwtHasAdminRole(jwt)) {
+                                    adminCatalogMessage = "Для удаления заданий требуется роль ADMIN."
+                                } else if (!adminCatalogSaving) {
+                                    adminCatalogSaving = true
+                                    coroutineScope.launch {
+                                        when (val result = withContext(Dispatchers.IO) { AuthApi.deleteTask(serverBaseUrl, jwt, refresh, task.id) }) {
+                                            is CatalogMutationApiResult.Success -> {
+                                                if (!result.renewedAccessToken.isNullOrBlank()) TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                                adminCatalogMessage = null
+                                                loadWorkoutCatalog()
+                                            }
+                                            is CatalogMutationApiResult.Failure -> {
+                                                if (!result.renewedAccessToken.isNullOrBlank()) TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                                adminCatalogMessage = result.message
+                                                if (result.httpStatus == 401) requireFreshLogin(result.message)
+                                            }
+                                        }
+                                        adminCatalogSaving = false
+                                    }
+                                }
+                            }
+                        )
+
+                        AuthDestination.ADMIN_EDITOR -> AdminTaskEditorScreen(
+                            initial = selectedAdminTask,
+                            saving = adminCatalogSaving,
+                            message = adminCatalogMessage,
+                            onCancel = { destination = AuthDestination.ADMIN_LIST },
+                            onSave = { request ->
+                                val jwt = TokenStore.getAccessToken(context)
+                                val refresh = TokenStore.getRefreshToken(context)
+                                if (jwt.isNullOrBlank() || !jwtHasAdminRole(jwt)) {
+                                    adminCatalogMessage = "Для управления заданиями требуется роль ADMIN."
+                                } else if (!adminCatalogSaving) {
+                                    adminCatalogSaving = true
+                                    adminCatalogMessage = null
+                                    coroutineScope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            selectedAdminTask?.let { AuthApi.updateTask(serverBaseUrl, jwt, refresh, it.id, request) }
+                                                ?: AuthApi.createTask(serverBaseUrl, jwt, refresh, request)
+                                        }
+                                        when (result) {
+                                            is CatalogMutationApiResult.Success -> {
+                                                if (!result.renewedAccessToken.isNullOrBlank()) TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                                adminCatalogMessage = null
+                                                destination = AuthDestination.ADMIN_LIST
+                                                loadWorkoutCatalog()
+                                            }
+                                            is CatalogMutationApiResult.Failure -> {
+                                                if (!result.renewedAccessToken.isNullOrBlank()) TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                                adminCatalogMessage = result.message
+                                                if (result.httpStatus == 401) requireFreshLogin(result.message)
+                                            }
+                                        }
+                                        adminCatalogSaving = false
+                                    }
+                                }
+                            }
+                        )
+
+                        AuthDestination.ADMIN_EXERCISES -> AdminExercisesScreen(
+                            exercises = serverExerciseCatalog.toList(),
+                            isLoading = workoutCatalogLoading,
+                            message = adminCatalogMessage ?: workoutCatalogError,
+                            onBack = { destination = AuthDestination.ADMIN_LIST },
+                            onRefresh = loadWorkoutCatalog,
+                            onAdd = { selectedServerExercise = null; adminCatalogMessage = null; destination = AuthDestination.ADMIN_EXERCISE_EDITOR },
+                            onEdit = { exercise -> selectedServerExercise = exercise; adminCatalogMessage = null; destination = AuthDestination.ADMIN_EXERCISE_EDITOR },
+                            onDelete = { exercise ->
+                                val jwt = TokenStore.getAccessToken(context)
+                                val refresh = TokenStore.getRefreshToken(context)
+                                if (jwt.isNullOrBlank() || !jwtHasAdminRole(jwt)) {
+                                    adminCatalogMessage = "Для удаления упражнений требуется роль ADMIN."
+                                } else if (!adminCatalogSaving) {
+                                    adminCatalogSaving = true
+                                    coroutineScope.launch {
+                                        when (val result = withContext(Dispatchers.IO) { AuthApi.deleteExercise(serverBaseUrl, jwt, refresh, exercise.id) }) {
+                                            is CatalogMutationApiResult.Success -> {
+                                                if (!result.renewedAccessToken.isNullOrBlank()) TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                                adminCatalogMessage = null
+                                                loadWorkoutCatalog()
+                                            }
+                                            is CatalogMutationApiResult.Failure -> {
+                                                if (!result.renewedAccessToken.isNullOrBlank()) TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                                adminCatalogMessage = result.message
+                                                if (result.httpStatus == 401) requireFreshLogin(result.message)
+                                            }
+                                        }
+                                        adminCatalogSaving = false
+                                    }
+                                }
+                            }
+                        )
+
+                        AuthDestination.ADMIN_EXERCISE_EDITOR -> AdminServerExerciseEditorScreen(
+                            initial = selectedServerExercise,
+                            saving = adminCatalogSaving,
+                            message = adminCatalogMessage,
+                            onCancel = { destination = AuthDestination.ADMIN_EXERCISES },
+                            onSave = { request ->
+                                val jwt = TokenStore.getAccessToken(context)
+                                val refresh = TokenStore.getRefreshToken(context)
+                                if (jwt.isNullOrBlank() || !jwtHasAdminRole(jwt)) {
+                                    adminCatalogMessage = "Для управления упражнениями требуется роль ADMIN."
+                                } else if (!adminCatalogSaving) {
+                                    adminCatalogSaving = true
+                                    adminCatalogMessage = null
+                                    coroutineScope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            selectedServerExercise?.let { AuthApi.updateExercise(serverBaseUrl, jwt, refresh, it.id, request) }
+                                                ?: AuthApi.createExercise(serverBaseUrl, jwt, refresh, request)
+                                        }
+                                        when (result) {
+                                            is CatalogMutationApiResult.Success -> {
+                                                if (!result.renewedAccessToken.isNullOrBlank()) TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                                adminCatalogMessage = null
+                                                destination = AuthDestination.ADMIN_EXERCISES
+                                                loadWorkoutCatalog()
+                                            }
+                                            is CatalogMutationApiResult.Failure -> {
+                                                if (!result.renewedAccessToken.isNullOrBlank()) TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                                adminCatalogMessage = result.message
+                                                if (result.httpStatus == 401) requireFreshLogin(result.message)
+                                            }
+                                        }
+                                        adminCatalogSaving = false
+                                    }
+                                }
+                            }
+                        )
+
+                        AuthDestination.ADMIN_COMPOSITION -> {
+                            val task = selectedAdminTask
+                            if (task == null) {
+                                destination = AuthDestination.ADMIN_LIST
+                            } else {
+                                AdminTaskCompositionScreen(
+                                    task = task,
+                                    exercises = serverExerciseCatalog.toList(),
+                                    tags = surveyTagCatalog.toList(),
+                                    saving = adminCatalogSaving,
+                                    message = adminCatalogMessage,
+                                    onBack = { destination = AuthDestination.ADMIN_LIST },
+                                    onSave = { links, tagIds ->
+                                        val jwt = TokenStore.getAccessToken(context)
+                                        val refresh = TokenStore.getRefreshToken(context)
+                                        if (jwt.isNullOrBlank() || !jwtHasAdminRole(jwt)) {
+                                            adminCatalogMessage = "Для изменения состава задания требуется роль ADMIN."
+                                        } else if (!adminCatalogSaving) {
+                                            adminCatalogSaving = true
+                                            adminCatalogMessage = null
+                                            coroutineScope.launch {
+                                                var failure: String? = null
+                                                val first = withContext(Dispatchers.IO) { AuthApi.updateTaskExercises(serverBaseUrl, jwt, refresh, task.id, links) }
+                                                when (first) {
+                                                    is CatalogMutationApiResult.Success -> {
+                                                        if (!first.renewedAccessToken.isNullOrBlank()) TokenStore.saveTokens(context, first.renewedAccessToken, first.renewedRefreshToken ?: refresh)
+                                                        val activeJwt = TokenStore.getAccessToken(context) ?: jwt
+                                                        val activeRefresh = TokenStore.getRefreshToken(context) ?: refresh
+                                                        when (val second = withContext(Dispatchers.IO) { AuthApi.updateTaskTags(serverBaseUrl, activeJwt, activeRefresh, task.id, tagIds) }) {
+                                                            is CatalogMutationApiResult.Success -> {
+                                                                if (!second.renewedAccessToken.isNullOrBlank()) TokenStore.saveTokens(context, second.renewedAccessToken, second.renewedRefreshToken ?: activeRefresh)
+                                                                destination = AuthDestination.ADMIN_LIST
+                                                                adminCatalogMessage = null
+                                                                loadWorkoutCatalog()
+                                                            }
+                                                            is CatalogMutationApiResult.Failure -> {
+                                                                failure = second.message
+                                                                if (!second.renewedAccessToken.isNullOrBlank()) TokenStore.saveTokens(context, second.renewedAccessToken, second.renewedRefreshToken ?: activeRefresh)
+                                                                if (second.httpStatus == 401) requireFreshLogin(second.message)
+                                                            }
+                                                        }
+                                                    }
+                                                    is CatalogMutationApiResult.Failure -> {
+                                                        failure = first.message
+                                                        if (!first.renewedAccessToken.isNullOrBlank()) TokenStore.saveTokens(context, first.renewedAccessToken, first.renewedRefreshToken ?: refresh)
+                                                        if (first.httpStatus == 401) requireFreshLogin(first.message)
+                                                    }
+                                                }
+                                                if (failure != null) adminCatalogMessage = failure
+                                                adminCatalogSaving = false
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+
+                        AuthDestination.ADMIN_TAG_LIST -> AdminTagListScreen(
+                            tags = surveyTagCatalog.toList(),
+                            isLoading = surveyTagsLoading,
+                            errorMessage = surveyTagsError ?: tagAdminMessage,
+                            onBack = { destination = AuthDestination.MAIN_APP },
+                            onRefresh = loadSurveyTags,
+                            onAdd = {
+                                selectedAdminTag = null
+                                tagAdminMessage = null
+                                destination = AuthDestination.ADMIN_TAG_EDITOR
+                            },
+                            onEdit = { tag ->
+                                selectedAdminTag = tag
+                                tagAdminMessage = null
+                                destination = AuthDestination.ADMIN_TAG_EDITOR
+                            },
+                            onDelete = { tag ->
+                                val jwt = TokenStore.getAccessToken(context)
+                                val refresh = TokenStore.getRefreshToken(context)
+                                if (jwt.isNullOrBlank() || !jwtHasAdminRole(jwt)) {
+                                    tagAdminMessage = "Для удаления тегов требуется роль ADMIN."
+                                } else if (!tagAdminSaving) {
+                                    tagAdminSaving = true
+                                    coroutineScope.launch {
+                                        when (val result = withContext(Dispatchers.IO) {
+                                            AuthApi.deleteTag(serverBaseUrl, jwt, refresh, tag.id)
+                                        }) {
+                                            is TagMutationApiResult.Success -> {
+                                                if (!result.renewedAccessToken.isNullOrBlank()) TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                                surveyTagCatalog.removeAll { it.id == tag.id }
+                                                tagAdminMessage = null
+                                                loadWorkoutCatalog()
+                                            }
+                                            is TagMutationApiResult.Failure -> {
+                                                if (!result.renewedAccessToken.isNullOrBlank()) TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                                tagAdminMessage = result.message
+                                                if (result.httpStatus == 401) requireFreshLogin(result.message)
+                                            }
+                                        }
+                                        tagAdminSaving = false
+                                    }
+                                }
+                            }
+                        )
+
+                        AuthDestination.ADMIN_TAG_EDITOR -> AdminTagEditorScreen(
+                            initial = selectedAdminTag,
+                            isSaving = tagAdminSaving,
+                            message = tagAdminMessage,
+                            onCancel = { destination = AuthDestination.ADMIN_TAG_LIST },
+                            onSave = { code, name ->
+                                val jwt = TokenStore.getAccessToken(context)
+                                val refresh = TokenStore.getRefreshToken(context)
+                                if (jwt.isNullOrBlank() || !jwtHasAdminRole(jwt)) {
+                                    tagAdminMessage = "Для управления тегами требуется роль ADMIN."
+                                } else if (!tagAdminSaving) {
+                                    tagAdminSaving = true
+                                    tagAdminMessage = null
+                                    coroutineScope.launch {
+                                        val request = TagUpsertRequest(code = code, name = name)
+                                        val result = withContext(Dispatchers.IO) {
+                                            if (selectedAdminTag == null) AuthApi.createTag(serverBaseUrl, jwt, refresh, request)
+                                            else AuthApi.updateTag(serverBaseUrl, jwt, refresh, selectedAdminTag!!.id, request)
+                                        }
+                                        when (result) {
+                                            is TagMutationApiResult.Success -> {
+                                                if (!result.renewedAccessToken.isNullOrBlank()) TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                                tagAdminMessage = null
+                                                destination = AuthDestination.ADMIN_TAG_LIST
+                                                loadWorkoutCatalog()
+                                            }
+                                            is TagMutationApiResult.Failure -> {
+                                                if (!result.renewedAccessToken.isNullOrBlank()) TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                                tagAdminMessage = result.message
+                                                if (result.httpStatus == 401) requireFreshLogin(result.message)
+                                            }
+                                        }
+                                        tagAdminSaving = false
+                                    }
+                                }
+                            }
+                        )
+
+<<<<<<< HEAD
+=======
+                        AuthDestination.PARTNERS -> PartnersListScreen(
+                            partners = partnerCatalog.toList(),
+                            isLoading = partnerLoading,
+                            message = partnerMessage,
+                            isAdmin = jwtHasAdminRole(TokenStore.getAccessToken(context)),
+                            onBack = { destination = AuthDestination.MAIN_APP },
+                            onRefresh = loadPartners,
+                            onOpen = { id ->
+                                val jwt = TokenStore.getAccessToken(context)
+                                val refresh = TokenStore.getRefreshToken(context)
+                                if (jwt.isNullOrBlank()) {
+                                    partnerMessage = "Сессия не найдена. Войди в аккаунт повторно."
+                                } else {
+                                    coroutineScope.launch {
+                                        when (val result = withContext(Dispatchers.IO) {
+                                            AuthApi.getPartnerById(serverBaseUrl, jwt, refresh, id)
+                                        }) {
+                                            is PartnerDetailsApiResult.Success -> {
+                                                if (!result.renewedAccessToken.isNullOrBlank()) {
+                                                    TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                                }
+                                                selectedPartner = result.partner
+                                                partnerMessage = null
+                                                destination = AuthDestination.PARTNER_DETAILS
+                                            }
+                                            is PartnerDetailsApiResult.Failure -> {
+                                                if (!result.renewedAccessToken.isNullOrBlank()) {
+                                                    TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                                }
+                                                partnerMessage = result.message
+                                                if (result.httpStatus == 401) requireFreshLogin(result.message)
+                                            }
+                                        }
+                                    }
                                 }
                             },
-                            onDelete = { id ->
-                                exerciseCatalog.removeAll { it.id == id }
-                                persistExerciseCatalog()
+                            onAdd = {
+                                if (jwtHasAdminRole(TokenStore.getAccessToken(context))) {
+                                    selectedPartner = null
+                                    partnerMessage = null
+                                    destination = AuthDestination.PARTNER_EDITOR
+                                } else partnerMessage = "Для создания партнёров требуется роль ADMIN."
+                            },
+                            onEdit = { partner ->
+                                if (jwtHasAdminRole(TokenStore.getAccessToken(context))) {
+                                    selectedPartner = partner
+                                    partnerMessage = null
+                                    destination = AuthDestination.PARTNER_EDITOR
+                                } else partnerMessage = "Для изменения партнёров требуется роль ADMIN."
+                            },
+                            onDelete = { partner ->
+                                val jwt = TokenStore.getAccessToken(context)
+                                val refresh = TokenStore.getRefreshToken(context)
+                                when {
+                                    shopProducts.any { it.partnerId == partner.id } -> {
+                                        partnerMessage = "Нельзя удалить партнёра: к нему привязаны товары. Сначала переназначьте или удалите эти товары."
+                                    }
+                                    jwt.isNullOrBlank() || !jwtHasAdminRole(jwt) -> {
+                                        partnerMessage = "Для удаления партнёров требуется роль ADMIN."
+                                    }
+                                    else -> {
+                                        coroutineScope.launch {
+                                            when (val result = withContext(Dispatchers.IO) {
+                                                AuthApi.deletePartner(serverBaseUrl, jwt, refresh, partner.id)
+                                            }) {
+                                                is PartnerMutationApiResult.Success -> {
+                                                    if (!result.renewedAccessToken.isNullOrBlank()) {
+                                                        TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                                    }
+                                                    partnerCatalog.removeAll { it.id == partner.id }
+                                                    partnerMessage = null
+                                                }
+                                                is PartnerMutationApiResult.Failure -> {
+                                                    if (!result.renewedAccessToken.isNullOrBlank()) {
+                                                        TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                                    }
+                                                    partnerMessage = result.message
+                                                    if (result.httpStatus == 401) requireFreshLogin(result.message)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         )
 
-                        AuthDestination.ADMIN_EDITOR -> AdminExerciseEditorScreen(
-                            initial = editingExerciseId?.let { id -> exerciseCatalog.firstOrNull { it.id == id } },
-                            onCancel = { destination = AuthDestination.ADMIN_LIST },
-                            onSave = { updated ->
-                                val index = exerciseCatalog.indexOfFirst { it.id == updated.id }
-                                if (index >= 0) exerciseCatalog[index] = updated else exerciseCatalog.add(0, updated)
-                                persistExerciseCatalog()
-                                destination = AuthDestination.ADMIN_LIST
-                                notice = if (editingExerciseId == null) "Упражнение добавлено в локальный список предпросмотра." else "Изменения сохранены в локальном списке предпросмотра."
+                        AuthDestination.PARTNER_DETAILS -> {
+                            val partner = selectedPartner
+                            if (partner == null) {
+                                destination = AuthDestination.PARTNERS
+                            } else {
+                                PartnerDetailsScreen(
+                                    partner = partner,
+                                    isAdmin = jwtHasAdminRole(TokenStore.getAccessToken(context)),
+                                    onBack = { destination = AuthDestination.PARTNERS },
+                                    onEdit = {
+                                        selectedPartner = partner
+                                        partnerMessage = null
+                                        destination = AuthDestination.PARTNER_EDITOR
+                                    }
+                                )
+                            }
+                        }
+
+                        AuthDestination.PARTNER_EDITOR -> PartnerEditorScreen(
+                            initial = selectedPartner,
+                            saving = partnerSaving,
+                            errorMessage = partnerMessage,
+                            onCancel = {
+                                partnerMessage = null
+                                destination = AuthDestination.PARTNERS
+                            },
+                            onSave = { partnerRequest ->
+                                val jwt = TokenStore.getAccessToken(context)
+                                val refresh = TokenStore.getRefreshToken(context)
+                                if (jwt.isNullOrBlank() || !jwtHasAdminRole(jwt)) {
+                                    partnerMessage = "Для управления партнёрами требуется роль ADMIN."
+                                } else if (!partnerSaving) {
+                                    partnerSaving = true
+                                    partnerMessage = null
+                                    coroutineScope.launch {
+                                        val editing = selectedPartner
+                                        val result = withContext(Dispatchers.IO) {
+                                            if (editing == null) {
+                                                AuthApi.createPartner(serverBaseUrl, jwt, refresh, partnerRequest)
+                                            } else {
+                                                AuthApi.updatePartner(serverBaseUrl, jwt, refresh, editing.id, partnerRequest)
+                                            }
+                                        }
+                                        partnerSaving = false
+                                        when (result) {
+                                            is PartnerMutationApiResult.Success -> {
+                                                if (!result.renewedAccessToken.isNullOrBlank()) {
+                                                    TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                                }
+                                                selectedPartner = null
+                                                destination = AuthDestination.PARTNERS
+                                                partnerMessage = null
+                                                loadPartners()
+                                            }
+                                            is PartnerMutationApiResult.Failure -> {
+                                                if (!result.renewedAccessToken.isNullOrBlank()) {
+                                                    TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
+                                                }
+                                                partnerMessage = result.message
+                                                if (result.httpStatus == 401) requireFreshLogin(result.message)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         )
 
+>>>>>>> a2323f7 (Добавлены теги, тренировки с сервера)
                         AuthDestination.SERVER_HELLO -> ServerHelloScreen(
                             baseUrl = serverBaseUrl,
                             onBackToAuth = { destination = AuthDestination.AUTH_WELCOME }
@@ -1246,6 +2267,8 @@ private fun encodeWorkoutExercises(exercises: List<WorkoutExercise>): String {
                 .put("published", exercise.published)
                 .put("intensity", exercise.intensity)
                 .put("category", exercise.category)
+                .put("tags", JSONArray().apply { exercise.tags.forEach { put(it) } })
+                .put("coverImage", exercise.coverImage)
         )
     }
     return json.toString()
@@ -1271,7 +2294,11 @@ private fun decodeWorkoutExercises(raw: String): List<WorkoutExercise>? = try {
                     steps = item.optString("steps"),
                     published = item.optBoolean("published", false),
                     intensity = item.optString("intensity", ""),
-                    category = item.optString("category", "Другое")
+                    category = item.optString("category", "Другое"),
+                    tags = item.optJSONArray("tags")?.let { tagArray ->
+                        buildList { for (tagIndex in 0 until tagArray.length()) tagArray.optString(tagIndex).takeIf { it.isNotBlank() }?.let(::add) }
+                    }.orEmpty(),
+                    coverImage = item.optString("coverImage", "")
                 )
             )
         }
@@ -1364,3 +2391,123 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is ContextWrapper -> baseContext.findActivity()
     else -> null
 }
+
+private fun accountScopedKey(prefix: String, accountKey: String): String =
+    "${prefix}_${accountPreferenceSuffix(accountKey.ifBlank { "guest" })}"
+
+private fun favoritesPreferenceKey(accountKey: String) = accountScopedKey("favorite_exercise_ids", accountKey)
+private fun shopProductsPreferenceKey(@Suppress("UNUSED_PARAMETER") accountKey: String) = "local_shop_products_catalog_v1"
+private fun coinHistoryPreferenceKey(accountKey: String) = accountScopedKey("coin_balance_history", accountKey)
+private fun workoutStreakPreferenceKey(accountKey: String) = accountScopedKey("workout_streak_days", accountKey)
+private fun lastWorkoutDatePreferenceKey(accountKey: String) = accountScopedKey("last_workout_date", accountKey)
+
+private fun encodeFavoriteIds(ids: Set<String>): String = JSONArray().apply { ids.sorted().forEach { put(it) } }.toString()
+
+private fun readFavoriteExerciseIds(preferences: android.content.SharedPreferences, accountKey: String): Set<String> = try {
+    val array = JSONArray(preferences.getString(favoritesPreferenceKey(accountKey), "[]") ?: "[]")
+    buildSet { for (index in 0 until array.length()) array.optString(index).takeIf { it.isNotBlank() }?.let(::add) }
+} catch (_: Exception) { emptySet() }
+
+private fun encodeLocalShopProducts(products: List<ShopProduct>): String = JSONArray().apply {
+    products.forEach { product ->
+        put(JSONObject()
+            .put("id", product.id)
+            .put("title", product.title)
+            .put("price", product.price)
+            .put("category", product.category)
+            .put("stock", product.stock)
+            .put("promoCode", product.promoCode)
+            .put("partnerId", product.partnerId)
+            .put("published", product.published))
+    }
+}.toString()
+
+private fun readLocalShopProducts(preferences: android.content.SharedPreferences, accountKey: String): List<ShopProduct> = try {
+    val array = JSONArray(preferences.getString(shopProductsPreferenceKey(accountKey), "[]") ?: "[]")
+    buildList {
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val id = item.optString("id")
+            val title = item.optString("title")
+            val partnerId = item.optInt("partnerId", 0)
+            if (id.isNotBlank() && title.isNotBlank() && partnerId > 0) {
+                add(ShopProduct(
+                    id = id, title = title, price = item.optInt("price", 0),
+                    category = item.optString("category", "Спорт"), stock = item.optInt("stock", 0),
+                    promoCode = item.optString("promoCode"), partnerId = partnerId,
+                    published = item.optBoolean("published", false)
+                ))
+            }
+        }
+    }
+} catch (_: Exception) { emptyList() }
+
+private fun todayKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+private fun readCoinBalanceHistory(preferences: android.content.SharedPreferences, accountKey: String): List<Int> = try {
+    val array = JSONArray(preferences.getString(coinHistoryPreferenceKey(accountKey), "[]") ?: "[]")
+    buildList { for (index in 0 until array.length()) add(array.optJSONObject(index)?.optInt("balance", 0)?.coerceAtLeast(0) ?: 0) }
+} catch (_: Exception) { emptyList() }
+
+private fun saveCoinBalanceSnapshot(
+    preferences: android.content.SharedPreferences,
+    accountKey: String,
+    balance: Int
+): List<Int> {
+    val key = coinHistoryPreferenceKey(accountKey)
+    val today = todayKey()
+    val records = try {
+        val array = JSONArray(preferences.getString(key, "[]") ?: "[]")
+        buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val date = item.optString("date")
+                if (date.isNotBlank()) add(date to item.optInt("balance", 0).coerceAtLeast(0))
+            }
+        }.toMutableList()
+    } catch (_: Exception) { mutableListOf() }
+    val existingIndex = records.indexOfFirst { it.first == today }
+    if (existingIndex >= 0) records[existingIndex] = today to balance.coerceAtLeast(0)
+    else records += today to balance.coerceAtLeast(0)
+    val recent = records.sortedBy { it.first }.takeLast(7)
+    val array = JSONArray().apply {
+        recent.forEach { (date, value) -> put(JSONObject().put("date", date).put("balance", value)) }
+    }
+    preferences.edit().putString(key, array.toString()).apply()
+    return recent.map { it.second }
+}
+
+private fun readWorkoutStreak(preferences: android.content.SharedPreferences, accountKey: String): Int {
+    val lastDate = preferences.getString(lastWorkoutDatePreferenceKey(accountKey), null)
+        ?: return 0
+    val today = Calendar.getInstance()
+    val todayString = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(today.time)
+    val yesterdayString = (today.clone() as Calendar).apply {
+        add(Calendar.DAY_OF_YEAR, -1)
+    }.let { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(it.time) }
+    return if (lastDate == todayString || lastDate == yesterdayString) {
+        preferences.getInt(workoutStreakPreferenceKey(accountKey), 0).coerceAtLeast(0)
+    } else {
+        0
+    }
+}
+
+private fun recordCompletedWorkout(preferences: android.content.SharedPreferences, accountKey: String): Int {
+    val today = Calendar.getInstance()
+    val todayString = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(today.time)
+    val yesterday = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
+    val yesterdayString = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(yesterday.time)
+    val lastDate = preferences.getString(lastWorkoutDatePreferenceKey(accountKey), null)
+    val previousStreak = readWorkoutStreak(preferences, accountKey)
+    val nextStreak = when (lastDate) {
+        todayString -> previousStreak.coerceAtLeast(1)
+        yesterdayString -> previousStreak + 1
+        else -> 1
+    }
+    preferences.edit()
+        .putInt(workoutStreakPreferenceKey(accountKey), nextStreak)
+        .putString(lastWorkoutDatePreferenceKey(accountKey), todayString)
+        .apply()
+    return nextStreak
+}
+
