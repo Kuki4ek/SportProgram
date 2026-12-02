@@ -32,7 +32,8 @@ namespace sport_app_server
     public record ExerciseRequest(string Name, string Description, string Animation, float DefaultCalories, int Reward);
     public record TaskRequest(string Name, string Description, int EstimatedDurationMinutes, string CoverImage);
     public record ExerciseInTaskRequest(int ExerciseId, int Repeats);
-    public record TagsInTasksRequest(List<int> tagsId);
+    public record TagsInTasksRequest(List<int> TagIds);
+    public record TaskTagsAnswer(List<int> TagIds);
     public class Program
     {
         
@@ -1365,7 +1366,7 @@ namespace sport_app_server
                     return Results.NotFound();
 
                 List<int> tagsId = await db.Tags.Select(t => t.Id).ToListAsync();
-                foreach(int id in request.tagsId)
+                foreach (int id in request.TagIds)
                 {
                     if (!tagsId.Contains(id))
                         errors["TagsId"] = new[] { $"Тега с номером {id} не существует" };
@@ -1375,12 +1376,25 @@ namespace sport_app_server
 
                 task.Tags.Clear();
                 var tags = await db.Tags.ToListAsync();
-                foreach (int id in request.tagsId)
+                foreach (int id in request.TagIds)
                 {
                     task.Tags.Add(tags.Find(t => t.Id == id));
                 }
                 await db.SaveChangesAsync();
                 return Results.Ok();
+            });
+            app.MapGet("/api/tasks/{taskId:Guid}/tags", async(Guid taskId, sportappContext db) =>
+            {
+                var taskExists = await db.Tasks.AnyAsync(t => t.Id == taskId);
+                if (!taskExists) 
+                    return Results.NotFound();
+                var tagIds = await db.Tasks
+                                     .Where(t => t.Id == taskId)
+                                     .SelectMany(t => t.Tags)
+                                     .Select(tag => tag.Id)
+                                     .ToListAsync();
+
+                return Results.Ok(new TaskTagsAnswer(tagIds));
             });
             app.Run();
         }
