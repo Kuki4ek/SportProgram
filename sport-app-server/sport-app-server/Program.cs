@@ -1281,7 +1281,8 @@ namespace sport_app_server
             }).RequireAuthorization();
             app.MapGet("/api/tasks/{id:Guid}", async (Guid id, sportappContext db) =>
             {
-                return await db.Tasks.Where(t => t.Id == id).Select(t => new { t.Id, t.Name, t.Description, t.EstimatedDurationMinutes, t.CoverImage }).ToListAsync();
+                var task = db.Tasks.Where(t => t.Id == id).Select(t => new { t.Id, t.Name, t.Description, t.EstimatedDurationMinutes, t.CoverImage }).FirstOrDefault();
+                return task != null ? Results.Ok(task) : Results.NotFound();
             }).RequireAuthorization();
             app.MapPost("/api/tasks", async ([FromBody] TaskRequest request, sportappContext db) =>
             {
