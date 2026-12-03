@@ -1498,7 +1498,6 @@ fun AuthApp() {
                             },
                             onToggleFavorite = toggleFavorite,
                             onOpenAdmin = { destination = AuthDestination.ADMIN_LIST },
-                            onOpenPartners = {
                             onOpenTagAdmin = {
                                 if (jwtHasAdminRole(TokenStore.getAccessToken(context))) {
                                     tagAdminMessage = null
@@ -1605,11 +1604,6 @@ fun AuthApp() {
                                     }
                                 }
                             },
-                            onProfileSave = { update, onCompleted ->
-                                if (profileSaving) {
-                                    onCompleted(false, "Сохранение уже выполняется.")
-                                } else if (!update.hasChanges) {
-                                    onCompleted(true, "Изменений нет.")
                             onProfileSave = { update, recommendedIds, excludedIds, onCompleted ->
                                 val tagsChanged = recommendedIds != recommendedProfileTagIds || excludedIds != excludedProfileTagIds
                                 if (profileSaving) {
@@ -1620,60 +1614,6 @@ fun AuthApp() {
                                     profileSaving = true
                                     notice = null
                                     coroutineScope.launch {
-                                        var saveSucceeded = true
-                                        var saveMessage = "Профиль сохранён."
-                                        val jwt = TokenStore.getAccessToken(context)
-                                        val refresh = TokenStore.getRefreshToken(context)
-                                        if (jwt.isNullOrBlank()) {
-                                            saveSucceeded = false
-                                            saveMessage = "Сессия не найдена. Войди в аккаунт повторно."
-                                        } else {
-                                            when (val result = withContext(Dispatchers.IO) {
-                                                AuthApi.updateCurrentUserProfile(serverBaseUrl, jwt, update, refresh)
-                                            }) {
-                                                is AuthActionApiResult.Success -> {
-                                                    if (!result.renewedAccessToken.isNullOrBlank()) {
-                                                        TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
-                                                    }
-                                                    // Reload the authoritative server profile after the empty 200 response.
-                                                    val currentJwt = TokenStore.getAccessToken(context) ?: result.renewedAccessToken ?: jwt
-                                                    val currentRefresh = TokenStore.getRefreshToken(context) ?: result.renewedRefreshToken ?: refresh
-                                                    when (val refreshedProfile = withContext(Dispatchers.IO) {
-                                                        AuthApi.getCurrentUserName(serverBaseUrl, currentJwt, currentRefresh)
-                                                    }) {
-                                                        is CurrentUserApiResult.Success -> {
-                                                            if (!refreshedProfile.renewedAccessToken.isNullOrBlank()) {
-                                                                TokenStore.saveTokens(context, refreshedProfile.renewedAccessToken, refreshedProfile.renewedRefreshToken ?: currentRefresh)
-                                                            }
-                                                            currentProfile = refreshedProfile.profile
-                                                        }
-                                                        is CurrentUserApiResult.Failure -> {
-                                                            if (refreshedProfile.httpStatus == 401) {
-                                                                saveSucceeded = false
-                                                                saveMessage = refreshedProfile.message
-                                                                requireFreshLogin(refreshedProfile.message)
-                                                            } else {
-                                                                // PUT was accepted. Keep the session and reflect submitted fields until the next profile refresh.
-                                                                currentProfile = currentProfile.copy(
-                                                                    login = update.newLogin ?: currentProfile.login,
-                                                                    nickname = update.newNickname ?: currentProfile.nickname,
-                                                                    email = update.newEmail ?: currentProfile.email,
-                                                                    phone = update.newPhone ?: currentProfile.phone,
-                                                                    weight = update.weight?.toString() ?: currentProfile.weight,
-                                                                    height = update.height?.toString() ?: currentProfile.height
-                                                                )
-                                                                saveMessage = "Изменения сохранены, но обновить профиль с сервера не удалось: ${refreshedProfile.message}"
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                                is AuthActionApiResult.Failure -> {
-                                                    if (!result.renewedAccessToken.isNullOrBlank()) {
-                                                        TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
-                                                    }
-                                                    saveSucceeded = false
-                                                    saveMessage = result.message
-                                                    if (result.httpStatus == 401) requireFreshLogin(result.message)
                                         var saveSucceeded = true
                                         var saveMessage = "Профиль сохранён."
                                         val jwt = TokenStore.getAccessToken(context)
@@ -1788,11 +1728,6 @@ fun AuthApp() {
                                         } else {
                                             notice = saveMessage
                                         }
-                                        profileSaving = false
-                                        onCompleted(saveSucceeded, saveMessage)
-
-                                        currentUserName = currentProfile.displayName
-                                        notice = if (saveSucceeded) null else saveMessage
                                         profileSaving = false
                                         onCompleted(saveSucceeded, saveMessage)
                                     }

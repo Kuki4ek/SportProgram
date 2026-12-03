@@ -37,7 +37,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import com.sportakus.auth.data.api.UserProfile
 import com.sportakus.auth.data.api.ProfileUpdateRequest
-import com.sportakus.auth.data.api.ProfileUpdateRequest
 import com.sportakus.auth.data.api.Partner
 import com.sportakus.auth.data.api.WorkoutTag
 import com.sportakus.auth.data.api.TaskExerciseDetails
@@ -192,11 +191,6 @@ fun MainAppScreen(
     onOpenExercise: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onOpenAdmin: () -> Unit,
-    onOpenPartners: () -> Unit,
-    onAddPartner: () -> Unit,
-    onLogout: () -> Unit,
-    onRequestEmailCode: (String, (Boolean, String) -> Unit) -> Unit,
-    onProfileSave: (ProfileUpdateRequest, (Boolean, String) -> Unit) -> Unit
     onOpenTagAdmin: () -> Unit,
     onOpenPartners: () -> Unit,
     onAddPartner: () -> Unit,
@@ -289,9 +283,6 @@ fun MainAppScreen(
                     initialRecommendedTagIds = recommendedTagIds,
                     initialExcludedTagIds = excludedTagIds,
                     onBack = { profileEditorOpen = false },
-                    onRequestEmailCode = onRequestEmailCode,
-                    onSave = { update, completed ->
-                        onProfileSave(update) { saved, message ->
                     onRequestEmailCode = onRequestEmailCode,
                     onSave = { update, recommended, excluded, completed ->
                         onProfileSave(update, recommended, excluded) { saved, message ->
@@ -1153,11 +1144,6 @@ private fun ProfileStat(icon: androidx.compose.ui.graphics.vector.ImageVector, v
 }
 
 @Composable
-private fun ProfileEditScreen(
-    profile: UserProfile,
-    onBack: () -> Unit,
-    onRequestEmailCode: (String, (Boolean, String) -> Unit) -> Unit,
-    onSave: (ProfileUpdateRequest, (Boolean, String) -> Unit) -> Unit
 private fun ProfileEditScreen(
     profile: UserProfile,
     tags: List<WorkoutTag>,
