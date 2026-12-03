@@ -508,29 +508,6 @@ fun AuthApp() {
         surveyTagsError = null
     }
 
-    // Kept as a no-op for compatibility with existing screen signatures.
-    val toggleTheme: () -> Unit = {}
-    val completeOnboarding: () -> Unit = {
-        val accountIdentity = currentAccountKey.ifBlank { "guest" }
-        val answerSuffix = accountPreferenceSuffix(accountIdentity)
-        preferences.edit()
-            .putBoolean(questionnaireCompletedPreferenceKey(accountIdentity), true)
-            // Kept for compatibility with older local builds; routing uses the scoped key above.
-            .putBoolean("questionnaire_completed", true)
-            .putString("questionnaire_${answerSuffix}_reasons", questionnaireReasons)
-            .putString("questionnaire_${answerSuffix}_height", questionnaireHeight)
-            .putString("questionnaire_${answerSuffix}_weight", questionnaireWeight)
-            .putString("questionnaire_${answerSuffix}_gender", questionnaireGender)
-            .putString("questionnaire_${answerSuffix}_birth_date", "$birthDay|$birthMonth|$birthYear")
-            .putString("questionnaire_${answerSuffix}_intensity", questionnaireIntensity)
-            .putString("questionnaire_${answerSuffix}_regularity", questionnaireRegularity)
-            .putString("questionnaire_${answerSuffix}_volume", questionnaireVolume)
-            .putString("questionnaire_${answerSuffix}_days", questionnaireDays)
-            .putString("questionnaire_${answerSuffix}_formats", questionnaireFormats)
-            .putString("questionnaire_${answerSuffix}_goals", questionnaireGoals)
-            .putString("questionnaire_${answerSuffix}_medical", questionnaireMedical)
-            .apply()
-        destination = AuthDestination.MAIN_APP
     val submitUserSurvey: () -> Unit = {
         val height = questionnaireHeight.toIntOrNull()
         val weight = questionnaireWeight.toIntOrNull()
@@ -630,9 +607,6 @@ fun AuthApp() {
             AuthDestination.WORKOUT_DETAIL -> AuthDestination.MAIN_APP
             AuthDestination.ADMIN_LIST -> AuthDestination.MAIN_APP
             AuthDestination.ADMIN_EDITOR -> AuthDestination.ADMIN_LIST
-            AuthDestination.PARTNERS -> AuthDestination.MAIN_APP
-            AuthDestination.PARTNER_DETAILS -> AuthDestination.PARTNERS
-            AuthDestination.PARTNER_EDITOR -> AuthDestination.PARTNERS
             AuthDestination.ADMIN_EXERCISES -> AuthDestination.ADMIN_LIST
             AuthDestination.ADMIN_EXERCISE_EDITOR -> AuthDestination.ADMIN_EXERCISES
             AuthDestination.ADMIN_COMPOSITION -> AuthDestination.ADMIN_LIST
@@ -746,97 +720,6 @@ fun AuthApp() {
         }
     }
 
-    LaunchedEffect(Unit) {
-        // Keep the branded splash visible briefly, then restore the persisted session.
-        // SharedPreferences survives process death; refreshing here makes the saved
-        // refresh token usable even when the previous JWT has expired.
-        delay(1200)
-        if (destination != AuthDestination.SPLASH) return@LaunchedEffect
-
-        val storedRefreshToken = TokenStore.getRefreshToken(context)
-        if (storedRefreshToken.isNullOrBlank()) {
-            destination = if (preferences.getBoolean("safety_note_seen", false)) {
-                AuthDestination.AUTH_WELCOME
-            } else {
-                AuthDestination.SAFETY_NOTE
-            }
-            return@LaunchedEffect
-        }
-
-        when (val refreshResult = withContext(Dispatchers.IO) {
-            AuthApi.refreshAccessToken(serverBaseUrl, storedRefreshToken)
-        }) {
-            is com.sportakus.auth.data.api.RefreshTokenApiResult.Success -> {
-                // Persist the rotated pair immediately: the old refresh token may no
-                // longer be accepted after a successful refresh exchange.
-                TokenStore.saveTokens(context, refreshResult.accessToken, refreshResult.refreshToken)
-                isGuestSession = false
-
-                val savedIdentity = preferences.getString("active_account_identity", "").orEmpty()
-                currentAccountKey = savedIdentity.ifBlank {
-                    jwtAccountIdentity(refreshResult.accessToken, currentUserName.ifBlank { "account" })
-                }
-                if (savedIdentity.isBlank()) {
-                    preferences.edit().putString("active_account_identity", currentAccountKey).apply()
-                }
-                // Fetch the real account profile. A temporary profile endpoint/network
-                // failure must not discard a valid refreshed authentication session.
-                when (val profileResult = withContext(Dispatchers.IO) {
-                    AuthApi.getCurrentUserName(serverBaseUrl, refreshResult.accessToken, refreshResult.refreshToken)
-                }) {
-                    is CurrentUserApiResult.Success -> {
-                        currentProfile = profileResult.profile
-                        currentUserName = currentProfile.displayName
-                        if (!profileResult.renewedAccessToken.isNullOrBlank()) {
-                            TokenStore.saveTokens(
-                                context,
-                                profileResult.renewedAccessToken,
-                                profileResult.renewedRefreshToken ?: refreshResult.refreshToken
-                            )
-                        }
-                    }
-                    is CurrentUserApiResult.Failure -> {
-                        if (!profileResult.renewedAccessToken.isNullOrBlank()) {
-                            TokenStore.saveTokens(
-                                context,
-                                profileResult.renewedAccessToken,
-                                profileResult.renewedRefreshToken ?: refreshResult.refreshToken
-                            )
-                        }
-                        if (profileResult.httpStatus == 401) {
-                            TokenStore.clear(context)
-                            preferences.edit().remove("active_account_identity").apply()
-                            currentAccountKey = ""
-                            notice = "Сессия больше не действительна. Войди в аккаунт повторно."
-                            destination = AuthDestination.AUTH_WELCOME
-                            return@LaunchedEffect
-                        }
-                        // Keep the session; profile details can be reloaded when the
-                        // backend becomes available again.
-                        currentUserName = currentProfile.displayName
-                        notice = "Не удалось обновить данные профиля. Авторизация сохранена. ${profileResult.message}"
-                    }
-                }
-
-                val questionnaireDone = preferences.getBoolean(
-                    questionnaireCompletedPreferenceKey(currentAccountKey), false
-                )
-                destination = if (questionnaireDone) AuthDestination.MAIN_APP else AuthDestination.QUESTION_REASON
-            }
-            is com.sportakus.auth.data.api.RefreshTokenApiResult.Failure -> {
-                if (refreshResult.httpStatus == 401) {
-                    TokenStore.clear(context)
-                    preferences.edit().remove("active_account_identity").apply()
-                    currentAccountKey = ""
-                    currentProfile = UserProfile()
-                    currentUserName = ""
-                    notice = "Срок действия сессии истёк. Войди в аккаунт повторно."
-                    destination = if (preferences.getBoolean("safety_note_seen", false)) {
-                        AuthDestination.AUTH_WELCOME
-                    } else {
-                        AuthDestination.SAFETY_NOTE
-                    }
-                } else {
     LaunchedEffect(Unit) {
         // Keep the branded splash visible briefly, then restore the persisted session.
         // SharedPreferences survives process death; refreshing here makes the saved
@@ -1723,11 +1606,7 @@ fun AuthApp() {
                                         }
 
                                         currentUserName = currentProfile.displayName
-                                        if (saveSucceeded) {
-                                            notice = if (saveMessage.startsWith("Изменения сохранены, но обновить профиль")) saveMessage else null
-                                        } else {
-                                            notice = saveMessage
-                                        }
+                                        notice = if (saveSucceeded) null else saveMessage
                                         profileSaving = false
                                         onCompleted(saveSucceeded, saveMessage)
                                     }
@@ -2192,7 +2071,6 @@ fun AuthApp() {
                             }
                         )
 
-
                         AuthDestination.SERVER_HELLO -> ServerHelloScreen(
                             baseUrl = serverBaseUrl,
                             onBackToAuth = { destination = AuthDestination.AUTH_WELCOME }
@@ -2583,3 +2461,4 @@ private fun recordCompletedWorkout(preferences: android.content.SharedPreference
         .apply()
     return nextStreak
 }
+

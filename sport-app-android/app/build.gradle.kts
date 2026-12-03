@@ -78,8 +78,6 @@ dependencies {
 
     // Debug
     debugImplementation("androidx.compose.ui:ui-tooling")
-
-    // Compose UI Test Manifest
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     // JUnit 4

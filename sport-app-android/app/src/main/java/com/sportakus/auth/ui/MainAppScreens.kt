@@ -300,8 +300,6 @@ fun MainAppScreen(
                     roleLabel = roleLabel,
                     onBack = { tab = MainTab.HOME },
                     onOpenAdmin = onOpenAdmin,
-                    onOpenPartners = onOpenPartners,
-                    onAddPartner = onAddPartner,
                     onOpenTagAdmin = onOpenTagAdmin,
                     onOpenFavorites = { tab = MainTab.FAVORITES },
                     onLogout = onLogout,
@@ -802,25 +800,6 @@ private fun SearchCatalogScreen(
                 }
                 Spacer(Modifier.height(12.dp))
             }
-            Spacer(Modifier.height(10.dp))
-            if (results.isEmpty()) {
-                EmptyCatalogPlaceholder("По этому запросу ничего не найдено.")
-            } else if (gridView) {
-                results.chunked(2).forEach { rowItems ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                        rowItems.forEach { exercise ->
-                            GridWorkoutCard(
-                                exercise = exercise,
-                                modifier = Modifier.weight(1f).aspectRatio(0.82f),
-                                onClick = { onOpenExercise(exercise.id) }
-                            )
-                        }
-                        if (rowItems.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                    if (rowItems.size == 1) Spacer(Modifier.weight(1f))
-                }
-                Spacer(Modifier.height(12.dp))
-            }
         } else {
             results.forEach { exercise ->
                 CatalogWorkoutRow(exercise) { onOpenExercise(exercise.id) }
@@ -996,8 +975,6 @@ private fun ProfileOverviewScreen(
     roleLabel: String,
     onBack: () -> Unit,
     onOpenAdmin: () -> Unit,
-    onOpenPartners: () -> Unit,
-    onAddPartner: () -> Unit,
     onOpenTagAdmin: () -> Unit,
     onOpenFavorites: () -> Unit,
     onLogout: () -> Unit,
@@ -1028,7 +1005,6 @@ private fun ProfileOverviewScreen(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                AppText(profile.displayName, 18, FontWeight.Bold)
                 AppText(profile.displayName, 18, FontWeight.Bold)
                 Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                     AppText("🔥 Серия: $streakDays дней", 13, FontWeight.SemiBold, color = Color(0xFF496900), modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
@@ -1070,7 +1046,6 @@ private fun ProfileOverviewScreen(
         ) {
             Column(Modifier.padding(horizontal = 15.dp)) {
                 ProfileMenuRow(Icons.Outlined.PersonOutline, "Мой профиль", onEditProfile)
-                ProfileMenuRow(Icons.Filled.Business, "Партнёры", onOpenPartners)
                 ProfileMenuRow(Icons.Outlined.FavoriteBorder, "Моё избранное", onOpenFavorites)
                 ProfileMenuRow(Icons.Filled.FitnessCenter, "Настройка тренировки") { }
                 ProfileMenuRow(Icons.Filled.Settings, "Общие настройки") { }
@@ -1095,21 +1070,6 @@ private fun ProfileOverviewScreen(
                     Icon(Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            Surface(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).clickable(onClick = onAddPartner),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, Color(0xFF79B505)),
-                shape = RoundedCornerShape(15.dp)
-            ) {
-                Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Add, null, tint = Color(0xFF79B505))
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        AppText("Добавить партнёра", 15, FontWeight.SemiBold)
-                        AppText("Создать новую карточку партнёра", 11, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Icon(Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
             Spacer(Modifier.height(9.dp))
             Surface(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).clickable(onClick = onOpenTagAdmin),
