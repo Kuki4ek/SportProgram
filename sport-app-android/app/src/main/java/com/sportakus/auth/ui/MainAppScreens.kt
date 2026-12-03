@@ -302,8 +302,6 @@ fun MainAppScreen(
                     onOpenAdmin = onOpenAdmin,
                     onOpenTagAdmin = onOpenTagAdmin,
                     onOpenFavorites = { tab = MainTab.FAVORITES },
-                    onOpenPartners = onOpenPartners,
-                    onAddPartner = onAddPartner,
                     onLogout = onLogout,
                     onEditProfile = { profileEditorOpen = true }
                 )
@@ -979,8 +977,6 @@ private fun ProfileOverviewScreen(
     onOpenAdmin: () -> Unit,
     onOpenTagAdmin: () -> Unit,
     onOpenFavorites: () -> Unit,
-    onOpenPartners: () -> Unit,
-    onAddPartner: () -> Unit,
     onLogout: () -> Unit,
     onEditProfile: () -> Unit
 ) {
@@ -1051,7 +1047,6 @@ private fun ProfileOverviewScreen(
             Column(Modifier.padding(horizontal = 15.dp)) {
                 ProfileMenuRow(Icons.Outlined.PersonOutline, "Мой профиль", onEditProfile)
                 ProfileMenuRow(Icons.Outlined.FavoriteBorder, "Моё избранное", onOpenFavorites)
-                ProfileMenuRow(Icons.Filled.Business, "Партнёры", onOpenPartners)
                 ProfileMenuRow(Icons.Filled.FitnessCenter, "Настройка тренировки") { }
                 ProfileMenuRow(Icons.Filled.Settings, "Общие настройки") { }
                 ProfileMenuRow(Icons.Filled.Language, "Язык") { }
@@ -1089,22 +1084,6 @@ private fun ProfileOverviewScreen(
                         AppText("Создание, редактирование и удаление тегов", 11, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     }
                     Icon(Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Surface(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).clickable(onClick = onAddPartner),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, Color(0xFF79B505)),
-                shape = RoundedCornerShape(15.dp)
-            ) {
-                Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Add, null, tint = Color(0xFF79B505))
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        AppText("Добавить партнёра", 15, FontWeight.SemiBold)
-                        AppText("Создать новую карточку партнёра", 11, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Icon(Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
@@ -1178,7 +1157,7 @@ private fun ProfileEditScreen(
                     val loginPattern = Regex("^[A-Za-z_][A-Za-z0-9_]{0,49}$")
                     val phonePattern = Regex("^\\+7 \\(\\d{3}\\) \\d{3}-\\d{2}-\\d{2}$")
                     val formattedPhoneForApi = formatPhoneForRegistrationApi(newPhoneDigits)
-                    val passwordSpecial = "!\"#\$%&'()*+,-./:;<=>?@[]^_{|}~"
+                    val passwordSpecial = "!\"#\$%&'()*+,-./:;<=>?@[]^{|}~"
                     val passwordValid = !passwordChangeExpanded || newPassword.isBlank() || (
                         newPassword.length >= 8 &&
                             newPassword.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it in passwordSpecial } &&
@@ -1196,8 +1175,8 @@ private fun ProfileEditScreen(
                         emailChanged && newEmail.isNotBlank() && emailCode.isBlank() -> "Введите код из письма для подтверждения новой почты."
                         phoneChanged && newPhoneDigits.isNotBlank() && (formattedPhoneForApi == null || !phonePattern.matches(formattedPhoneForApi)) -> "Телефон должен быть в формате +7 (999) 999-99-99."
                         !passwordValid -> "Новый пароль должен содержать не менее 8 символов, заглавную и строчную буквы, цифру и специальный символ."
-                        weightChanged && weight.isNotBlank() && (weightValue == null || weightValue !in 0..700) -> "Вес должен быть целым числом от 0 до 700."
-                        heightChanged && height.isNotBlank() && (heightValue == null || heightValue !in 0..300) -> "Рост должен быть целым числом от 0 до 300."
+                        weightChanged && (weightValue == null || weightValue !in 0..700) -> "Вес должен быть целым числом от 0 до 700."
+                        heightChanged && (heightValue == null || heightValue !in 0..300) -> "Рост должен быть целым числом от 0 до 300."
                         else -> null
                     }
                     if (validation != null) {
@@ -1322,8 +1301,6 @@ private fun ProfileEditScreen(
                 Text(tag.name)
             }
         }
-        ProfileReadOnlyField("День рождения", profile.birthDate)
-        ProfileReadOnlyField("Пол", profile.gender)
         if (!feedback.isNullOrBlank()) {
             Text(feedback!!, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), color = if (feedback!!.startsWith("Код отправлен")) Color(0xFF496900) else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }

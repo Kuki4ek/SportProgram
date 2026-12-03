@@ -76,11 +76,6 @@ namespace sport_app_server
                 checkResult.error = true;
                 checkResult.errorMessage = "Имя пользователя содержит недопустимые символы";
             }
-            else if (!ContainsChar(login, lettersChars) && !ContainsChar(login, lettersChars.ToUpper()))
-            {
-                checkResult.error = true;
-                checkResult.errorMessage = "Имя пользователя обязательно должно содержать латинский символ";
-            }
             return checkResult;
         }
         public static CheckResult CheckNickname(string nickname)
@@ -131,7 +126,7 @@ namespace sport_app_server
                 checkResult.error = true;
                 checkResult.errorMessage = "Пароль должен содержать как минимум одну цифру";
             }
-            else if (!ContainsChar(password, specialChars) && !ContainsChar(password, "_"))
+            else if (!ContainsChar(password, specialChars))
             {
                 checkResult.error = true;
                 checkResult.errorMessage = "Пароль должен содержать как минимум один специальный символ";

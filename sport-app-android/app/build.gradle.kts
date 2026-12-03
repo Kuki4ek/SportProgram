@@ -44,6 +44,7 @@ android {
         // Compose Compiler 1.5.1 совместим с Kotlin 1.9.0
         kotlinCompilerExtensionVersion = "1.5.1"
     }
+
     // Настройки тестирования
     testOptions {
         unitTests {
