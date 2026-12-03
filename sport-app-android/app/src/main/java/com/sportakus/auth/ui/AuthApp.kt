@@ -387,12 +387,6 @@ fun AuthApp() {
                     AuthApi.getCurrentUserName(serverBaseUrl, accessToken, refreshToken)
                 }) {
                     is CurrentUserApiResult.Success -> {
-<<<<<<< HEAD
-                        currentProfile = result.profile
-                        currentUserName = currentProfile.displayName
-                        if (!result.renewedAccessToken.isNullOrBlank()) {
-                            TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refreshToken)
-                        }
                         if (!result.renewedAccessToken.isNullOrBlank()) {
                             TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refreshToken)
                         }
@@ -439,7 +433,6 @@ fun AuthApp() {
                                 excludedProfileTagIds = preferences.getString("survey_${suffix}_excluded_tags", "").orEmpty().split(',').mapNotNull { it.toIntOrNull() }.toSet()
                             }
                         }
->>>>>>> 0ca0e55 (Добавлены теги, тренировки с сервера)
                     }
                     is CurrentUserApiResult.Failure -> {
                         if (!result.renewedAccessToken.isNullOrBlank()) {
@@ -2264,154 +2257,7 @@ fun AuthApp() {
                             }
                         )
 
-                        AuthDestination.PARTNERS -> PartnersListScreen(
-                            partners = partnerCatalog.toList(),
-                            isLoading = partnerLoading,
-                            message = partnerMessage,
-                            isAdmin = jwtHasAdminRole(TokenStore.getAccessToken(context)),
-                            onBack = { destination = AuthDestination.MAIN_APP },
-                            onRefresh = loadPartners,
-                            onOpen = { id ->
-                                val jwt = TokenStore.getAccessToken(context)
-                                val refresh = TokenStore.getRefreshToken(context)
-                                if (jwt.isNullOrBlank()) {
-                                    partnerMessage = "Сессия не найдена. Войди в аккаунт повторно."
-                                } else {
-                                    coroutineScope.launch {
-                                        when (val result = withContext(Dispatchers.IO) {
-                                            AuthApi.getPartnerById(serverBaseUrl, jwt, refresh, id)
-                                        }) {
-                                            is PartnerDetailsApiResult.Success -> {
-                                                if (!result.renewedAccessToken.isNullOrBlank()) {
-                                                    TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
-                                                }
-                                                selectedPartner = result.partner
-                                                partnerMessage = null
-                                                destination = AuthDestination.PARTNER_DETAILS
-                                            }
-                                            is PartnerDetailsApiResult.Failure -> {
-                                                if (!result.renewedAccessToken.isNullOrBlank()) {
-                                                    TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
-                                                }
-                                                partnerMessage = result.message
-                                                if (result.httpStatus == 401) requireFreshLogin(result.message)
-                                            }
-                                        }
-                                    }
-                                }
-                            },
-                            onAdd = {
-                                if (jwtHasAdminRole(TokenStore.getAccessToken(context))) {
-                                    selectedPartner = null
-                                    partnerMessage = null
-                                    destination = AuthDestination.PARTNER_EDITOR
-                                } else partnerMessage = "Для создания партнёров требуется роль ADMIN."
-                            },
-                            onEdit = { partner ->
-                                if (jwtHasAdminRole(TokenStore.getAccessToken(context))) {
-                                    selectedPartner = partner
-                                    partnerMessage = null
-                                    destination = AuthDestination.PARTNER_EDITOR
-                                } else partnerMessage = "Для изменения партнёров требуется роль ADMIN."
-                            },
-                            onDelete = { partner ->
-                                val jwt = TokenStore.getAccessToken(context)
-                                val refresh = TokenStore.getRefreshToken(context)
-                                if (jwt.isNullOrBlank() || !jwtHasAdminRole(jwt)) {
-                                    partnerMessage = "Для удаления партнёров требуется роль ADMIN."
-                                } else {
-                                    coroutineScope.launch {
-                                        when (val result = withContext(Dispatchers.IO) {
-                                            AuthApi.deletePartner(serverBaseUrl, jwt, refresh, partner.id)
-                                        }) {
-                                            is PartnerMutationApiResult.Success -> {
-                                                if (!result.renewedAccessToken.isNullOrBlank()) {
-                                                    TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
-                                                }
-                                                partnerCatalog.removeAll { it.id == partner.id }
-                                                partnerMessage = null
-                                            }
-                                            is PartnerMutationApiResult.Failure -> {
-                                                if (!result.renewedAccessToken.isNullOrBlank()) {
-                                                    TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
-                                                }
-                                                partnerMessage = result.message
-                                                if (result.httpStatus == 401) requireFreshLogin(result.message)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        )
 
-                        AuthDestination.PARTNER_DETAILS -> {
-                            val partner = selectedPartner
-                            if (partner == null) {
-                                destination = AuthDestination.PARTNERS
-                            } else {
-                                PartnerDetailsScreen(
-                                    partner = partner,
-                                    isAdmin = jwtHasAdminRole(TokenStore.getAccessToken(context)),
-                                    onBack = { destination = AuthDestination.PARTNERS },
-                                    onEdit = {
-                                        selectedPartner = partner
-                                        partnerMessage = null
-                                        destination = AuthDestination.PARTNER_EDITOR
-                                    }
-                                )
-                            }
-                        }
-
-                        AuthDestination.PARTNER_EDITOR -> PartnerEditorScreen(
-                            initial = selectedPartner,
-                            saving = partnerSaving,
-                            errorMessage = partnerMessage,
-                            onCancel = {
-                                partnerMessage = null
-                                destination = AuthDestination.PARTNERS
-                            },
-                            onSave = { partnerRequest ->
-                                val jwt = TokenStore.getAccessToken(context)
-                                val refresh = TokenStore.getRefreshToken(context)
-                                if (jwt.isNullOrBlank() || !jwtHasAdminRole(jwt)) {
-                                    partnerMessage = "Для управления партнёрами требуется роль ADMIN."
-                                } else if (!partnerSaving) {
-                                    partnerSaving = true
-                                    partnerMessage = null
-                                    coroutineScope.launch {
-                                        val editing = selectedPartner
-                                        val result = withContext(Dispatchers.IO) {
-                                            if (editing == null) {
-                                                AuthApi.createPartner(serverBaseUrl, jwt, refresh, partnerRequest)
-                                            } else {
-                                                AuthApi.updatePartner(serverBaseUrl, jwt, refresh, editing.id, partnerRequest)
-                                            }
-                                        }
-                                        partnerSaving = false
-                                        when (result) {
-                                            is PartnerMutationApiResult.Success -> {
-                                                if (!result.renewedAccessToken.isNullOrBlank()) {
-                                                    TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
-                                                }
-                                                selectedPartner = null
-                                                destination = AuthDestination.PARTNERS
-                                                partnerMessage = null
-                                                loadPartners()
-                                            }
-                                            is PartnerMutationApiResult.Failure -> {
-                                                if (!result.renewedAccessToken.isNullOrBlank()) {
-                                                    TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
-                                                }
-                                                partnerMessage = result.message
-                                                if (result.httpStatus == 401) requireFreshLogin(result.message)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        )
-
->>>>>>> 0ca0e55 (Добавлены теги, тренировки с сервера)
                         AuthDestination.SERVER_HELLO -> ServerHelloScreen(
                             baseUrl = serverBaseUrl,
                             onBackToAuth = { destination = AuthDestination.AUTH_WELCOME }

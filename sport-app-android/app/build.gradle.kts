@@ -45,20 +45,12 @@ android {
         kotlinCompilerExtensionVersion = "1.5.1"
     }
 
-<<<<<<< HEAD
-	testOptions {
-		unitTests {
-			isIncludeAndroidResources = true
-    }
-}
-=======
     // Настройки тестирования
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
         }
     }
->>>>>>> 3aba951 (Исправления в app/build.gradle.kts)
 }
 
 dependencies {
@@ -86,29 +78,8 @@ dependencies {
 
     // Debug
     debugImplementation("androidx.compose.ui:ui-tooling")
-<<<<<<< HEAD
 
-	// JUnit 4
-	testImplementation("junit:junit:4.13.2")
-
-	// Robolectric
-	testImplementation("org.robolectric:robolectric:4.11.1")
-
-	// MockWebServer
-	testImplementation("com.squareup.okhttp3:mockwebserver:4.11.0")
-
-	// AndroidX Test
-	testImplementation("androidx.test:core-ktx:1.5.0")
-	testImplementation("androidx.test.ext:junit:1.1.5")
-
-	// Compose UI Testing
-	testImplementation(platform("androidx.compose:compose-bom:2023.08.00"))
-	testImplementation("androidx.compose.ui:ui-test-junit4")
-
-	// Compose UI Test Manifest
-	debugImplementation("androidx.compose.ui:ui-test-manifest")
-}
-=======
+    // Compose UI Test Manifest
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     // JUnit 4
@@ -127,5 +98,4 @@ dependencies {
     // Compose UI Testing
     testImplementation(platform("androidx.compose:compose-bom:2023.08.00"))
     testImplementation("androidx.compose.ui:ui-test-junit4")
->>>>>>> 3aba951 (Исправления в app/build.gradle.kts)
 }

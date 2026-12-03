@@ -1295,7 +1295,6 @@ private fun ProfileEditScreen(
                     else Text("Отправить код", color = Color.White)
                 }
             }
-<<<<<<< HEAD
             if (requestedEmail == newEmail.trim()) {
                 ProfileEditField("Код из письма", emailCode, { emailCode = it.filter(Char::isDigit).take(8) }, keyboardType = KeyboardType.Number)
             }
@@ -1326,10 +1325,6 @@ private fun ProfileEditScreen(
         }
         ProfileEditField("Рост", height, { height = it.filter(Char::isDigit) }, suffix = "см", keyboardType = KeyboardType.Number)
         ProfileEditField("Вес", weight, { weight = it.filter(Char::isDigit) }, suffix = "кг", keyboardType = KeyboardType.Number)
-        ProfileReadOnlyField("День рождения", profile.birthDate)
-        ProfileReadOnlyField("Пол", profile.gender)
-        if (!feedback.isNullOrBlank()) {
-            Text(feedback!!, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), color = if (feedback!!.startsWith("Код отправлен")) Color(0xFF496900) else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         ProfileEditField("Цель", goal, { goal = it }, suffix = "")
         ProfileReadOnlyField("Пол", profile.gender)
         Spacer(Modifier.height(12.dp))
