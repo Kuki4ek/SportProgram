@@ -25,6 +25,15 @@ namespace sport_app_server
     public record UserInfoChangeRequest(string? NewLogin, string? NewNickname, string? NewEmail, string? EmailCode, string? NewPhone, string? NewPassword, int? Weight, int? Height);
     public record EmailChangeRequest(string NewEmail);
     public record PartnerRequest(string Name, string Logo, string ContactName, string ContactEmail, string ContactPhone);
+    public record TagsRequest(string Code, string Name);
+    public record SurveyRequest(List<int>? RecommendedTagsId, List<int>? ExcludedTagsId, int? Weight, int? Height, string? Goal);
+    public record GoalRequst(string Goal);
+    public record TagsRequst(List<int>? TagsId);
+    public record ExerciseRequest(string Name, string Description, string Animation, float DefaultCalories, int Reward);
+    public record TaskRequest(string Name, string Description, int EstimatedDurationMinutes, string CoverImage);
+    public record ExerciseInTaskRequest(int ExerciseId, int Repeats);
+    public record TagsInTasksRequest(List<int> TagIds);
+    public record TaskTagsAnswer(List<int> TagIds);
     public class Program
     {
         
@@ -844,6 +853,586 @@ namespace sport_app_server
 
                 return Results.NoContent();
             }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapPost("/api/tags", async ([FromBody] TagsRequest request, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+                if (string.IsNullOrEmpty(request.Code) && request.Code.Length > 50)
+                {
+                    errors["Code"] = new[] { "Код некорректный" };
+                }
+                if(string.IsNullOrEmpty(request.Name) && request.Name.Length > 100)
+                {
+                    errors["Name"] = new[] { "Имя некорректно" };
+                }
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                Tag newTag = new Tag();
+                newTag.Code = request.Code;
+                newTag.Name = request.Name;
+                db.Tags.Add(newTag);
+                await db.SaveChangesAsync();
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapPut("/api/tags/{id:int}", async (int id, [FromBody] TagsRequest request, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+                Tag? tag = db.Tags.FirstOrDefault(t => t.Id == id);
+                if (tag == null)
+                {
+                    errors["Tag"] = new[] { "Тег не обнаружен" };
+                }
+                if (string.IsNullOrEmpty(request.Code) && request.Code.Length > 50)
+                {
+                    errors["Code"] = new[] { "Код некорректный" };
+                }
+                if (string.IsNullOrEmpty(request.Name) && request.Name.Length > 100)
+                {
+                    errors["Name"] = new[] { "Имя некорректно" };
+                }
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+                if (tag != null)
+                {
+                    tag.Code = request.Code;
+                    tag.Name = request.Name;
+                    await db.SaveChangesAsync();
+                }
+                else
+                {
+                    return Results.InternalServerError();
+                }
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapDelete("/api/tags/{id:int}", async (int id, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+                Tag? tag = db.Tags.FirstOrDefault(t => t.Id == id);
+                if (tag == null)
+                {
+                    errors["Tag"] = new[] { "Тег не обнаружен" };
+                }
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+                if (tag != null)
+                {
+                    db.Tags.Remove(tag);
+                    await db.SaveChangesAsync();
+                }
+                else
+                {
+                    return Results.InternalServerError();
+                }
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapGet("/api/tags", async (sportappContext db) =>
+            {
+                var tags = await db.Tags
+                    .Select(t => new
+                    {
+                        t.Id,
+                        t.Name
+                    })
+                    .ToListAsync();
+
+                return Results.Ok(tags);
+            }).RequireAuthorization();
+            app.MapGet("/api/tags/{id:int}", async (int id, sportappContext db) =>
+            {
+                var tag = await db.Tags
+                    .Where(t => t.Id == id)
+                    .Select(t => new
+                    {
+                        t.Id,
+                        t.Name
+                    })
+                    .FirstOrDefaultAsync();
+
+                return tag != null ? Results.Ok(tag) : Results.NotFound();
+            }).RequireAuthorization();
+            app.MapPost("/api/users/me/survey", async ([FromBody] SurveyRequest request, ClaimsPrincipal user, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                var users = await db.Users.ToListAsync();
+                var tags = db.Tags;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+                if (currentUser == null)
+                    return Results.InternalServerError();
+
+                var userSurveys = await db.UserSurveys.Where(s => s.UserId == currentUser.Id).ToListAsync();
+                if (userSurveys.Count > 0)
+                    errors["Surveys"] = new[] { "Анкета уже была создана" };
+
+                if (!request.Weight.HasValue)
+                    errors["Weight"] = new[] { "Вес обязателен" };
+                else if (request.Weight.Value < 0 || request.Weight.Value > 700)
+                    errors["Weight"] = new[] { "Вес в недопустимом диапазоне" };
+
+                if (!request.Height.HasValue)
+                    errors["Height"] = new[] { "Рост обязателен" };
+                else if (request.Height.Value < 0 || request.Height.Value > 300)
+                    errors["Height"] = new[] { "Рост в недопустимом диапазоне" };
+
+                if (request.RecommendedTagsId != null || request.ExcludedTagsId != null)
+                {
+                    if (request.RecommendedTagsId != null)
+                    {
+                        foreach (var tagId in request.RecommendedTagsId)
+                        {
+                            if (!await tags.AnyAsync(t => t.Id == tagId))
+                                errors["RecommendedTagsId"] = new[] { $"Тега с номером {tagId} не существует" };
+                        }
+                    }
+                    if (request.ExcludedTagsId != null)
+                    {
+                        foreach (var tagId in request.ExcludedTagsId)
+                        {
+                            if (!await tags.AnyAsync(t => t.Id == tagId))
+                                errors["ExcludedTagsId"] = new[] { $"Тега с номером {tagId} не существует" };
+                        }
+                    }
+                }
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                if (request.Height.HasValue && request.Weight.HasValue)
+                {
+                    UserBodyMetric metric = new UserBodyMetric();
+                    metric.UserId = currentUser.Id;
+                    metric.Height = request.Height;
+                    metric.Weight = request.Weight;
+                    metric.Source = "SURVEY";
+                    metric.RecordedAt = DateTime.UtcNow;
+                    await db.UserBodyMetrics.AddAsync(metric);
+                }
+
+                UserSurvey userSurvey = new UserSurvey();
+
+                userSurvey.UserId = currentUser.Id;
+                userSurvey.Goal = string.IsNullOrEmpty(request.Goal) ? null : request.Goal;
+                userSurvey.ActivityLevel = "NOVICE";
+                userSurvey.CreatedAt = DateTime.UtcNow;
+
+                await db.UserSurveys.AddAsync(userSurvey);
+                if (request.RecommendedTagsId != null)
+                {
+                    foreach (var id in request.RecommendedTagsId.Distinct())
+                    {
+                        var tag = await tags.FindAsync(id);
+                        if (tag != null)
+                        {
+                            userSurvey.TagsNavigation.Add(tag);
+                        }
+                    }
+                }
+                if (request.ExcludedTagsId != null)
+                {
+                    foreach (var id in request.ExcludedTagsId.Distinct())
+                    {
+                        var tag = await tags.FindAsync(id);
+                        if (tag != null)
+                        {
+                            userSurvey.Tags.Add(tag);
+                        }
+                    }
+                }
+
+                await db.SaveChangesAsync();
+                return Results.Ok();
+            }).RequireAuthorization();
+            app.MapGet("/api/users/me/goal", async (ClaimsPrincipal user, sportappContext db) =>
+            {
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+                if (currentUser == null) return Results.InternalServerError();
+
+                var survey = await db.UserSurveys.FirstOrDefaultAsync(s => s.UserId == currentUser.Id);
+                if (survey == null)
+                    return Results.NotFound();
+                return Results.Ok(new { goal = survey.Goal });
+            }).RequireAuthorization();
+            app.MapPut("/api/users/me/goal", async ([FromBody] GoalRequst request, ClaimsPrincipal user, sportappContext db) =>
+            {
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+                if (currentUser == null) return Results.InternalServerError();
+
+                var survey = await db.UserSurveys.FirstOrDefaultAsync(s => s.UserId == currentUser.Id);
+                if (survey == null)
+                    return Results.NotFound();
+                survey.Goal = request.Goal;
+                await db.SaveChangesAsync();
+                return Results.Ok();
+            }).RequireAuthorization();
+            app.MapGet("/api/users/me/recomended-tags", async (ClaimsPrincipal user, sportappContext db) =>
+            {
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                var users = await db.Users.ToListAsync();
+                var tags = db.Tags;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+
+                if (currentUser == null)
+                    return Results.InternalServerError();
+
+                var survey = await db.UserSurveys.Include(s => s.TagsNavigation).FirstOrDefaultAsync(s => s.UserId == currentUser.Id);
+                if (survey == null)
+                    return Results.NotFound();
+
+                List<Tag> recomendedTags_ = survey.TagsNavigation.ToList();
+
+                return Results.Ok(new { TagsId = recomendedTags_.Select(t => t.Id ) } );
+            }).RequireAuthorization();
+            app.MapPut("/api/users/me/recomended-tags", async ([FromBody] TagsRequst request, ClaimsPrincipal user, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                var users = await db.Users.ToListAsync();
+                var tags = db.Tags;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+
+                if (currentUser == null)
+                    return Results.InternalServerError();
+
+                if (request.TagsId != null)
+                {
+                    foreach (var tagId in request.TagsId)
+                    {
+                        if (!await tags.AnyAsync(t => t.Id == tagId))
+                            errors["TagsId"] = new[] { $"Тега с номером {tagId} не существует" };
+                    }
+                }
+                var survey = await db.UserSurveys.Include(s => s.TagsNavigation).FirstOrDefaultAsync(s => s.UserId == currentUser.Id);
+                if (survey == null)
+                    errors["Survey"] = new[] { "Анкета не найдена" };
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+                
+                if (request.TagsId != null && survey != null)
+                {
+                    survey.TagsNavigation.Clear();
+                    foreach (var id in request.TagsId.Distinct())
+                    {
+                        var tag = await tags.FindAsync(id);
+                        if (tag != null)
+                        {
+                            survey.TagsNavigation.Add(tag);
+                        }
+                    }
+                }
+                else
+                    return Results.NotFound();
+                await db.SaveChangesAsync();
+                return Results.Ok();
+            }).RequireAuthorization();
+            app.MapPut("/api/users/me/excluded-tags", async ([FromBody] TagsRequst request, ClaimsPrincipal user, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                var users = await db.Users.ToListAsync();
+                var tags = db.Tags;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+
+                if (currentUser == null)
+                    return Results.InternalServerError();
+
+                if (request.TagsId != null)
+                {
+                    foreach (var tagId in request.TagsId)
+                    {
+                        if (!await tags.AnyAsync(t => t.Id == tagId))
+                            errors["TagsId"] = new[] { $"Тега с номером {tagId} не существует" };
+                    }
+                }
+                var survey = await db.UserSurveys.Include(s => s.Tags).FirstOrDefaultAsync(s => s.UserId == currentUser.Id);
+                if (survey == null)
+                    errors["Survey"] = new[] { "Анкета не найдена" };
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                if (request.TagsId != null && survey != null)
+                {
+                    survey.Tags.Clear();
+                    foreach (var id in request.TagsId.Distinct())
+                    {
+                        var tag = await tags.FindAsync(id);
+                        if (tag != null)
+                        {
+                            survey.Tags.Add(tag);
+                        }
+                    }
+                }
+                else
+                    return Results.NotFound();
+                await db.SaveChangesAsync();
+                return Results.Ok();
+            }).RequireAuthorization();
+            app.MapPost("/api/exercises", async ([FromBody] ExerciseRequest request, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+                CheckResult urlCheck = Tools.CheckHttpUrl(request.Animation);
+
+                if (string.IsNullOrEmpty(request.Name))
+                    errors["Name"] = new[] { "Имя упражнения обязательно" };
+                else if (request.Name.Length > 255)
+                    errors["Name"] = new[] { "Имя упражнения должно быть меньше 255 символов" };
+                if (urlCheck.error)
+                    errors["Animation"] = new[] { urlCheck.errorMessage };
+                else if (request.Animation.Length > 255)
+                    errors["Animation"] = new[] { "Ссылка на анимацию должна быть меньше 255 символов" };
+                if (request.DefaultCalories <= 0)
+                    errors["DefaultCalories"] = new[] { "Калории должны быть больше 0" };
+                if (request.Reward <= 0)
+                    errors["Reward"] = new[] { "Награда должна быть не менее 0" };
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                Exercise newExercise = new Exercise();
+                newExercise.Name = request.Name;
+                newExercise.Description = request.Description;
+                newExercise.Animation = request.Animation;
+                newExercise.DefaultCalories = request.DefaultCalories;
+                newExercise.Reward = request.Reward;
+
+                await db.Exercises.AddAsync(newExercise);
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapGet("/api/exercises", async (sportappContext db) =>
+            {
+                return await db.Exercises.Select(e => new { e.Id, e.Name, e.Description, e.Animation, e.DefaultCalories, e.Reward }).ToListAsync();
+            }).RequireAuthorization();
+            app.MapGet("/api/exercises/{id:int}", async (int id, sportappContext db) =>
+            {
+                var exercise = db.Exercises.Where(e => e.Id == id).Select(e => new { e.Id, e.Name, e.Description, e.Animation, e.DefaultCalories, e.Reward }).FirstOrDefault();
+                return exercise != null ? Results.Ok(exercise) : Results.NotFound();
+            }).RequireAuthorization();
+            app.MapPut("/api/exercises/{id:int}", async (int id, [FromBody] ExerciseRequest request, sportappContext db) =>
+            {
+                Exercise? exercise = await db.Exercises.Where(e => e.Id == id).FirstOrDefaultAsync();
+                if (exercise == null)
+                    return Results.NotFound();
+
+                var errors = new Dictionary<string, string[]>();
+                CheckResult urlCheck = Tools.CheckHttpUrl(request.Animation);
+
+                if (string.IsNullOrEmpty(request.Name))
+                    errors["Name"] = new[] { "Имя упражнения обязательно" };
+                else if (request.Name.Length > 255)
+                    errors["Name"] = new[] { "Имя упражнения должно быть меньше 255 символов" };
+                if (urlCheck.error)
+                    errors["Animation"] = new[] { urlCheck.errorMessage };
+                else if (request.Animation.Length > 255)
+                    errors["Animation"] = new[] { "Ссылка на анимацию должна быть меньше 255 символов" };
+                if (request.DefaultCalories <= 0)
+                    errors["DefaultCalories"] = new[] { "Калории должны быть больше 0" };
+                if (request.Reward <= 0)
+                    errors["Reward"] = new[] { "Награда должна быть не менее 0" };
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                exercise.Name = request.Name;
+                exercise.Description = request.Description;
+                exercise.Animation = request.Animation;
+                exercise.DefaultCalories = request.DefaultCalories;
+                exercise.Reward = request.Reward;
+
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapDelete("/api/exercises/{id:int}", async (int id, sportappContext db) =>
+            {
+                Exercise? exercise = await db.Exercises.Where(e => e.Id == id).FirstOrDefaultAsync();
+                if (exercise == null)
+                    return Results.NotFound();
+                db.Exercises.Remove(exercise);
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapGet("/api/tasks", async (sportappContext db) =>
+            {
+                return await db.Tasks.Select(t => new { t.Id, t.Name, t.Description, t.EstimatedDurationMinutes, t.CoverImage}).ToListAsync();
+            }).RequireAuthorization();
+            app.MapGet("/api/tasks/{id:Guid}", async (Guid id, sportappContext db) =>
+            {
+                var task = db.Tasks.Where(t => t.Id == id).Select(t => new { t.Id, t.Name, t.Description, t.EstimatedDurationMinutes, t.CoverImage }).FirstOrDefault();
+                return task != null ? Results.Ok(task) : Results.NotFound();
+            }).RequireAuthorization();
+            app.MapPost("/api/tasks", async ([FromBody] TaskRequest request, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+                CheckResult urlCheck = Tools.CheckHttpUrl(request.CoverImage);
+
+                if (string.IsNullOrEmpty(request.Name))
+                    errors["Name"] = new[] { "Имя упражнения обязательно" };
+                else if (request.Name.Length > 255)
+                    errors["Name"] = new[] { "Имя упражнения должно быть меньше 255 символов" };
+                if (urlCheck.error)
+                    errors["CoverImage"] = new[] { urlCheck.errorMessage };
+                else if (request.CoverImage.Length > 255)
+                    errors["CoverImage"] = new[] { "Ссылка на анимацию должна быть меньше 255 символов" };
+                if (request.EstimatedDurationMinutes <= 0)
+                    errors["EstimatedDurationMinutes"] = new[] { "Примерное время должно быть больше 0" };
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                sport_app_server.Models.Task newTask = new sport_app_server.Models.Task();
+                newTask.Name = request.Name;
+                newTask.Description = request.Description;
+                newTask.CoverImage = request.CoverImage;
+                newTask.EstimatedDurationMinutes = request.EstimatedDurationMinutes;
+
+                await db.Tasks.AddAsync(newTask);
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapPut("/api/tasks/{id:Guid}", async (Guid id, [FromBody] TaskRequest request, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+                CheckResult urlCheck = Tools.CheckHttpUrl(request.CoverImage);
+                Models.Task? task = await db.Tasks.FirstOrDefaultAsync(t => t.Id == id);
+                if (task == null)
+                    return Results.NotFound();
+
+                if (string.IsNullOrEmpty(request.Name))
+                    errors["Name"] = new[] { "Имя упражнения обязательно" };
+                else if (request.Name.Length > 255)
+                    errors["Name"] = new[] { "Имя упражнения должно быть меньше 255 символов" };
+                if (urlCheck.error)
+                    errors["CoverImage"] = new[] { urlCheck.errorMessage };
+                else if (request.CoverImage.Length > 255)
+                    errors["CoverImage"] = new[] { "Ссылка на анимацию должна быть меньше 255 символов" };
+                if (request.EstimatedDurationMinutes <= 0)
+                    errors["EstimatedDurationMinutes"] = new[] { "Примерное время должно быть больше 0" };
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                task.Name = request.Name;
+                task.Description = request.Description;
+                task.CoverImage = request.CoverImage;
+                task.EstimatedDurationMinutes = request.EstimatedDurationMinutes;
+
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapDelete("/api/tasks/{id:Guid}", async (Guid id, sportappContext db) =>
+            {
+                Models.Task? task = await db.Tasks.Where(t => t.Id == id).FirstOrDefaultAsync();
+                if (task == null)
+                    return Results.NotFound();
+                db.Tasks.Remove(task);
+                await db.SaveChangesAsync();
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapPut("/api/tasks/{taskId:Guid}/exercises", async (Guid taskId, [FromBody] List<ExerciseInTaskRequest> exercisesInTask, sportappContext db) =>
+            {
+                Models.Task? task = await db.Tasks.Where(t => t.Id == taskId).FirstOrDefaultAsync();
+                var errors = new Dictionary<string, string[]>();
+                if (task == null)
+                    return Results.NotFound();
+                foreach (ExerciseInTaskRequest ex in exercisesInTask)
+                {
+                    Exercise? exercise = db.Exercises.Where(e => e.Id == ex.ExerciseId).FirstOrDefault();
+                    if (exercise == null)
+                        errors["ExerciseId"] = new[] { $"Упражнения с номером {ex.ExerciseId} не существует" };
+                    if (ex.Repeats <= 0)
+                        errors["Repeats"] = new[] { $"Значения количества повторов должны быть больше 0" };
+                }
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                await db.ExerciseInTasks.Where(e => e.TaskId == task.Id).ExecuteDeleteAsync();
+
+                for (int i = 0; i < exercisesInTask.Count; i++)
+                {
+                    ExerciseInTask newRecord = new ExerciseInTask();
+                    newRecord.TaskId = task.Id;
+                    newRecord.ExerciseId = exercisesInTask[i].ExerciseId;
+                    newRecord.Repeats = exercisesInTask[i].Repeats;
+                    newRecord.OrderIndex = i + 1;
+                    db.ExerciseInTasks.Add(newRecord);
+                }
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapGet("/api/tasks/{taskId:Guid}/exercises", async (Guid taskId, sportappContext db) =>
+            {
+                return await db.ExerciseInTasks
+                               .Where(eit => eit.TaskId == taskId)
+                               .OrderBy(eit => eit.OrderIndex)
+                               .Select(eit => new {eit.ExerciseId, eit.Repeats})
+                               .ToListAsync();
+            }).RequireAuthorization();
+            app.MapPut("/api/tasks/{taskId:Guid}/tags", async (Guid taskId, [FromBody] TagsInTasksRequest request, sportappContext db) =>
+            {
+                Models.Task? task = await db.Tasks.Include(t => t.Tags).Where(t => t.Id == taskId).FirstOrDefaultAsync();
+                var errors = new Dictionary<string, string[]>();
+                if (task == null)
+                    return Results.NotFound();
+
+                List<int> tagsId = await db.Tags.Select(t => t.Id).ToListAsync();
+                foreach (int id in request.TagIds)
+                {
+                    if (!tagsId.Contains(id))
+                        errors["TagsId"] = new[] { $"Тега с номером {id} не существует" };
+                }
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                task.Tags.Clear();
+                var tags = await db.Tags.ToListAsync();
+                foreach (int id in request.TagIds)
+                {
+                    task.Tags.Add(tags.Find(t => t.Id == id));
+                }
+                await db.SaveChangesAsync();
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapGet("/api/tasks/{taskId:Guid}/tags", async(Guid taskId, sportappContext db) =>
+            {
+                var taskExists = await db.Tasks.AnyAsync(t => t.Id == taskId);
+                if (!taskExists) 
+                    return Results.NotFound();
+                var tagIds = await db.Tasks
+                                     .Where(t => t.Id == taskId)
+                                     .SelectMany(t => t.Tags)
+                                     .Select(tag => tag.Id)
+                                     .ToListAsync();
+
+                return Results.Ok(new TaskTagsAnswer(tagIds));
+            }).RequireAuthorization();
             app.Run();
         }
         
