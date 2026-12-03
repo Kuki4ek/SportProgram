@@ -809,6 +809,7 @@ private fun SearchCatalogScreen(
                     }
                     if (rowItems.size == 1) Spacer(Modifier.weight(1f))
                 }
+                Spacer(Modifier.height(12.dp))
             }
             Spacer(Modifier.height(10.dp))
             if (results.isEmpty()) {
@@ -1295,10 +1296,6 @@ private fun ProfileEditScreen(
                 }
             }
 <<<<<<< HEAD
-=======
-<<<<<<< HEAD
-=======
->>>>>>> 0ca0e55 (Добавлены теги, тренировки с сервера)
             if (requestedEmail == newEmail.trim()) {
                 ProfileEditField("Код из письма", emailCode, { emailCode = it.filter(Char::isDigit).take(8) }, keyboardType = KeyboardType.Number)
             }
@@ -1365,7 +1362,6 @@ private fun ProfileEditScreen(
         }
         if (!feedback.isNullOrBlank()) {
             Text(feedback!!, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), color = if (feedback!!.startsWith("Код отправлен")) Color(0xFF496900) else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
->>>>>>> 0ca0e55 (Добавлены теги, тренировки с сервера)
         }
         Spacer(Modifier.height(24.dp))
     }

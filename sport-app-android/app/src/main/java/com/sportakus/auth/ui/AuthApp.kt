@@ -2110,6 +2110,7 @@ fun AuthApp() {
                                 }
                             }
                         )
+
                         AuthDestination.PARTNERS -> PartnersListScreen(
                             partners = partnerCatalog.toList(),
                             isLoading = partnerLoading,
