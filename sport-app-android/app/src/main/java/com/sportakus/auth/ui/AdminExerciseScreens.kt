@@ -42,8 +42,8 @@ fun AdminExerciseListScreen(
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             AdminRoundButton(Icons.Filled.ArrowBack, "Назад", onBack)
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                AdminText("Упражнения", 20, FontWeight.Bold)
-                AdminText("Каталог упражнений", 10, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                AdminText("Предпросмотр упражнений", 20, FontWeight.Bold)
+                AdminText("Локальный редактор · не меняет задания на сервере", 10, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             AdminRoundButton(Icons.Filled.MoreVert, "Дополнительно") { }
         }
@@ -104,7 +104,7 @@ fun AdminExerciseListScreen(
                 Column {
                     AdminText(exercise.title, 15, FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
-                    AdminText("Упражнение будет удалено из локального списка предпросмотра. В рабочей версии удаление должно выполняться на сервере.", 13, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    AdminText("Это локальный предпросмотр. Удаление не изменяет задания или упражнения на сервере.", 13, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(10.dp))
                     AdminText("Вместо удаления можно скрыть упражнение.", 12, color = MaterialTheme.colorScheme.primary)
                 }
