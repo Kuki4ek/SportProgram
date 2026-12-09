@@ -4,10 +4,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import com.sportakus.auth.data.api.WorkoutTag
 import com.sportakus.auth.ui.theme.SportakusTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -20,9 +26,15 @@ import org.robolectric.annotation.Config
 /**
  * UI-тесты онбординг-экранов.
  *
- * Выбор в опросниках кодируется строкой «опция1|опция2»
- * (см. QuestionnaireOptionsScreen.selectedEncoded), поэтому тесты
- * проверяют именно строковое кодирование в onSelectionChange.
+ * После фичи тегов (PR #29) опросник переработан: вместо QuestionnaireOptionsScreen
+ * и BirthDateScreen появились SurveyGoalScreen (готовые чипы цели или свой текст)
+ * и SurveyTagsScreen (рекомендуемые/исключаемые теги), а BodyMetricsScreen стал
+ * парой текстовых полей с валидацией диапазонов. Тесты обновлены под этот API.
+ *
+ * Кнопки в нижней части экрана нажимаются семантическим действием
+ * (performSemanticsAction(SemanticsActions.OnClick)): окно Robolectric
+ * по умолчанию маленькое, и узлы ниже вьюпорта не получают синтезированное
+ * касание из performClick().
  *
  * Требуемые зависимости — см. FOR_LEAD_DEVELOPER.md.
  */
@@ -83,74 +95,123 @@ class OnboardingScreensTest {
     }
 
     // ------------------------------------------------------------------
-    // QuestionnaireOptionsScreen
+    // SurveyGoalScreen
     // ------------------------------------------------------------------
 
     @Test
-    fun questionnaireMultiSelectionRespectsMaxSelections() {
-        var selected by mutableStateOf("Похудеть")
+    fun surveyGoalScreenSelectionAndCustomInputInvokeCallback() {
+        var goal by mutableStateOf("")
         var nextClicked = false
+        var skipClicked = false
 
         composeRule.setContent {
             SportakusTheme {
-                QuestionnaireOptionsScreen(
-                    question = "Что для тебя спорт?",
-                    options = listOf("Похудеть", "Накачаться", "Быть в форме"),
-                    selectedEncoded = selected,
-                    onSelectionChange = { selected = it },
-                    progress = 1,
+                SurveyGoalScreen(
+                    goal = goal,
+                    onGoalChange = { goal = it },
                     onBack = {},
                     onNext = { nextClicked = true },
-                    multiple = true,
-                    maxSelections = 2
+                    onSkip = { skipClicked = true }
                 )
             }
         }
 
-        composeRule.onNodeWithText("Что для тебя спорт?").assertExists()
-        composeRule.onNodeWithText("Давай узнаем друг друга получше").assertExists()
+        composeRule.onNodeWithText("Какую цель вы хотите поставить перед собой?").assertExists()
 
-        // Вторая опция добавляется к выбранной через «|».
-        composeRule.onNodeWithText("Накачаться").performClick()
-        composeRule.runOnIdle { assertEquals("Похудеть|Накачаться", selected) }
+        // Клик по чипу подставляет готовую формулировку цели.
+        composeRule.onNodeWithText("Стать сильнее").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.runOnIdle { assertEquals("Стать сильнее", goal) }
 
-        // Лимит достигнут (maxSelections = 2): третий выбор игнорируется.
-        composeRule.onNodeWithText("Быть в форме").performClick()
-        composeRule.runOnIdle { assertEquals("Похудеть|Накачаться", selected) }
+        // Пока цель совпадает с чипом, поле своей цели пустое; ввод идёт с нуля.
+        composeRule.onAllNodes(hasSetTextAction())[0].performTextInput("Подготовиться к забегу")
+        composeRule.runOnIdle { assertEquals("Подготовиться к забегу", goal) }
 
-        // Повторный клик по выбранной опции снимает её.
-        composeRule.onNodeWithText("Накачаться").performClick()
-        composeRule.runOnIdle { assertEquals("Похудеть", selected) }
+        composeRule.onNodeWithText("Следующее").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithText("Пропустить").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.runOnIdle {
+            assertTrue("Кнопка «Следующее» должна вызывать onNext", nextClicked)
+            assertTrue("Кнопка «Пропустить» должна вызывать onSkip", skipClicked)
+        }
+    }
 
-        composeRule.onNodeWithText("Следующее").performClick()
-        composeRule.runOnIdle { assertTrue(nextClicked) }
+    // ------------------------------------------------------------------
+    // SurveyTagsScreen
+    // ------------------------------------------------------------------
+
+    @Test
+    fun surveyTagsScreenTogglesSelectionsAndSubmits() {
+        val recommendedToggles = mutableListOf<Int>()
+        val excludedToggles = mutableListOf<Int>()
+        var nextClicked = false
+        var skipClicked = false
+
+        composeRule.setContent {
+            SportakusTheme {
+                SurveyTagsScreen(
+                    tags = listOf(
+                        WorkoutTag(id = 1, name = "Кардио"),
+                        WorkoutTag(id = 2, name = "Силовые"),
+                        WorkoutTag(id = 3, name = "Растяжка")
+                    ),
+                    recommendedTagIds = setOf(2),
+                    excludedTagIds = emptySet(),
+                    isLoading = false,
+                    errorMessage = null,
+                    onBack = {},
+                    onRetry = {},
+                    onToggleRecommended = { recommendedToggles.add(it) },
+                    onToggleExcluded = { excludedToggles.add(it) },
+                    onNext = { nextClicked = true },
+                    onSkip = { skipClicked = true }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Настройте рекомендации").assertExists()
+        composeRule.onNodeWithText("Хочу видеть чаще").assertExists()
+        composeRule.onNodeWithText("Хочу видеть реже").assertExists()
+
+        // Каждый тег отрисован дважды: [0] — тайл в блоке «чаще», [1] — в блоке «реже».
+        val cardioTiles = composeRule.onAllNodesWithText("Кардио")
+        cardioTiles[0].performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.runOnIdle { assertEquals(listOf(1), recommendedToggles) }
+
+        cardioTiles[1].performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.runOnIdle { assertEquals(listOf(1), excludedToggles) }
+
+        composeRule.onNodeWithText("Завершить").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithText("Пропустить").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.runOnIdle {
+            assertTrue("Кнопка «Завершить» должна вызывать onNext", nextClicked)
+            assertTrue("Кнопка «Пропустить» должна вызывать onSkip", skipClicked)
+        }
     }
 
     @Test
-    fun questionnaireSingleSelectionReplacesValue() {
-        var selected by mutableStateOf("")
+    fun surveyTagsScreenShowsErrorAndRetryWhenTagsMissing() {
+        var retryClicked = false
 
         composeRule.setContent {
             SportakusTheme {
-                QuestionnaireOptionsScreen(
-                    question = "Что для тебя спорт?",
-                    options = listOf("Похудеть", "Накачаться"),
-                    selectedEncoded = selected,
-                    onSelectionChange = { selected = it },
-                    progress = 1,
+                SurveyTagsScreen(
+                    tags = emptyList(),
+                    recommendedTagIds = emptySet(),
+                    excludedTagIds = emptySet(),
+                    isLoading = false,
+                    errorMessage = "Сервер недоступен",
                     onBack = {},
+                    onRetry = { retryClicked = true },
+                    onToggleRecommended = {},
+                    onToggleExcluded = {},
                     onNext = {},
-                    multiple = false
+                    onSkip = {}
                 )
             }
         }
 
-        composeRule.onNodeWithText("Похудеть").performClick()
-        composeRule.runOnIdle { assertEquals("Похудеть", selected) }
-
-        // Одиночный выбор заменяет прежнее значение, а не добавляет.
-        composeRule.onNodeWithText("Накачаться").performClick()
-        composeRule.runOnIdle { assertEquals("Накачаться", selected) }
+        composeRule.onNodeWithText("Сервер недоступен").assertExists()
+        composeRule.onNodeWithText("Повторить").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.runOnIdle { assertTrue(retryClicked) }
     }
 
     // ------------------------------------------------------------------
@@ -158,35 +219,7 @@ class OnboardingScreensTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun bodyMetricsScreenShowsCurrentValuesAndForwardsNext() {
-        var nextClicked = false
-
-        composeRule.setContent {
-            SportakusTheme {
-                BodyMetricsScreen(
-                    height = "175",
-                    onHeightChange = {},
-                    weight = "70",
-                    onWeightChange = {},
-                    onBack = {},
-                    onNext = { nextClicked = true }
-                )
-            }
-        }
-
-        composeRule.onNodeWithText("Расскажите о себе").assertExists()
-        composeRule.onNodeWithText("Рост").assertExists()
-        composeRule.onNodeWithText("175 см").assertExists()
-        composeRule.onNodeWithText("Вес").assertExists()
-        composeRule.onNodeWithText("70 кг").assertExists()
-        composeRule.onNodeWithText("Выберите поле, затем прокрутите шкалу и нажмите «ОК».").assertExists()
-
-        composeRule.onNodeWithText("Следующее").performClick()
-        composeRule.runOnIdle { assertTrue(nextClicked) }
-    }
-
-    @Test
-    fun bodyMetricsScreenShowsPlaceholdersWhenBlank() {
+    fun bodyMetricsScreenShowsLabelsAndDisabledNextWhenBlank() {
         composeRule.setContent {
             SportakusTheme {
                 BodyMetricsScreen(
@@ -200,78 +233,69 @@ class OnboardingScreensTest {
             }
         }
 
-        composeRule.onNodeWithText("Выберите рост").assertExists()
-        composeRule.onNodeWithText("Выберите вес").assertExists()
+        composeRule.onNodeWithText("Укажите рост и вес").assertExists()
+        composeRule.onNodeWithText("Рост, см *").assertExists()
+        composeRule.onNodeWithText("Вес, кг *").assertExists()
+        composeRule.onNodeWithText("Например, 185").assertExists()
+        composeRule.onNodeWithText("Например, 85").assertExists()
+        composeRule.onNodeWithText("Поля обязательны по требованиям сервера.").assertExists()
+
+        // Без заполненных полей кнопка «Следующее» неактивна.
+        composeRule.onNodeWithText("Следующее").assertExists().assertIsNotEnabled()
     }
 
-    // ------------------------------------------------------------------
-    // BirthDateScreen
-    // ------------------------------------------------------------------
-
     @Test
-    fun birthDateScreenGenderSelectionFlow() {
-        var gender by mutableStateOf("")
+    fun bodyMetricsScreenTypingFeedsStateAndEnablesNext() {
+        var height by mutableStateOf("")
+        var weight by mutableStateOf("")
         var nextClicked = false
 
         composeRule.setContent {
             SportakusTheme {
-                BirthDateScreen(
-                    day = "15",
-                    month = "Март",
-                    year = "2000",
-                    gender = gender,
-                    onGenderChange = { gender = it },
-                    onDateChange = { _, _, _ -> },
+                BodyMetricsScreen(
+                    height = height,
+                    onHeightChange = { height = it },
+                    weight = weight,
+                    onWeightChange = { weight = it },
                     onBack = {},
                     onNext = { nextClicked = true }
                 )
             }
         }
 
-        composeRule.onNodeWithText("День рождения").assertExists()
-        composeRule.onNodeWithText("15 Март 2000").assertExists()
-        composeRule.onNodeWithText("Выберите пол").assertExists()
+        // Поля идут в порядке отрисовки: [0] — рост, [1] — вес.
+        val fields = composeRule.onAllNodes(hasSetTextAction())
+        fields[0].performTextInput("185")
+        fields[1].performTextInput("85")
 
-        // Раскрываем список пола и выбираем «Женщина».
-        composeRule.onNodeWithText("Выберите пол").performClick()
-        composeRule.onNodeWithText("Мужчина").assertExists()
-        composeRule.onNodeWithText("Женщина").assertExists()
-        composeRule.onNodeWithText("Не указывать").assertExists()
+        composeRule.runOnIdle {
+            assertEquals("Ввод роста должен попадать в onHeightChange", "185", height)
+            assertEquals("Ввод веса должен попадать в onWeightChange", "85", weight)
+        }
 
-        composeRule.onNodeWithText("Женщина").performClick()
-        composeRule.runOnIdle { assertEquals("Женщина", gender) }
-
-        // После выбора список сворачивается, значение показывается в поле.
-        composeRule.onNodeWithText("Женщина").assertExists()
-        composeRule.onNodeWithText("Мужчина").assertDoesNotExist()
-
-        composeRule.onNodeWithText("Следующее").performClick()
+        composeRule.onNodeWithText("Следующее").assertIsEnabled()
+        composeRule.onNodeWithText("Следующее").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.runOnIdle { assertTrue(nextClicked) }
     }
 
     @Test
-    fun birthDateScreenOpensDateWheel() {
+    fun bodyMetricsScreenShowsRangeValidationForInvalidValues() {
         composeRule.setContent {
             SportakusTheme {
-                BirthDateScreen(
-                    day = "15",
-                    month = "Март",
-                    year = "2000",
-                    gender = "",
-                    onGenderChange = {},
-                    onDateChange = { _, _, _ -> },
+                BodyMetricsScreen(
+                    height = "999",
+                    onHeightChange = {},
+                    weight = "85",
+                    onWeightChange = {},
                     onBack = {},
                     onNext = {}
                 )
             }
         }
 
-        composeRule.onNodeWithText("День рождения").performClick()
-        composeRule.onNodeWithText("Прокрутите колонки и остановите нужные значения по центру.").assertExists()
-        composeRule.onNodeWithText("День").assertExists()
-        composeRule.onNodeWithText("Месяц").assertExists()
-        composeRule.onNodeWithText("Год").assertExists()
-        composeRule.onNodeWithText("ОК").assertExists()
+        composeRule.onNodeWithText("Введите целое число от 0 до 300.").assertExists()
+        // Рост вне диапазона: продолжение недоступно, пока значение не исправлено.
+        composeRule.onNodeWithText("Следующее").assertExists().assertIsNotEnabled()
     }
 
     // ------------------------------------------------------------------
@@ -294,8 +318,7 @@ class OnboardingScreensTest {
         composeRule.onNodeWithText("Планка").assertExists()
         composeRule.onNodeWithText("Прогулка").assertExists()
 
-        // Клик по семантическому действию: кнопка ниже вьюпорта Robolectric-окна
-        // не получает синтезированное касание из performClick().
+        // Клик по семантическому действию: кнопка ниже вьюпорта Robolectric-окна.
         composeRule.onNodeWithText("Вернуться к авторизации").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.runOnIdle { assertTrue(backToAuth) }
     }
