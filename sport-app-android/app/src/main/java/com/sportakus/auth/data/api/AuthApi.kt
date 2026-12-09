@@ -49,6 +49,7 @@ data class UserProfile(
     val phone: String = "",
     val nickname: String = "",
     val birthDate: String = "",
+    val goal: String = "",
     val height: String = "",
     val weight: String = "",
     val gender: String = "",
@@ -56,7 +57,9 @@ data class UserProfile(
     val sportCoins: Int = 0,
     val totalMinutes: Int = 0,
     val favoriteCount: Int = 0,
-    val activityValues: List<Int> = emptyList()
+    val activityValues: List<Int> = emptyList(),
+    /** Optional daily coin-balance history if the backend starts returning it. */
+    val coinBalanceHistory: List<Int> = emptyList()
 ) {
     val displayName: String
         get() = nickname.ifBlank { login.ifBlank { email.substringBefore('@') } }.ifBlank { "Спортсмен" }
@@ -91,10 +94,12 @@ data class ProfileUpdateRequest(
     val newPhone: String? = null,
     val newPassword: String? = null,
     val weight: Int? = null,
-    val height: Int? = null
+    val height: Int? = null,
+    /** Goal is updated separately through PUT /api/users/me/goal. Empty string clears it. */
+    val goal: String? = null
 ) {
     val hasChanges: Boolean
-        get() = listOf(newLogin, newNickname, newEmail, newPhone, newPassword).any { !it.isNullOrBlank() } || weight != null || height != null
+        get() = listOf(newLogin, newNickname, newEmail, newPhone, newPassword).any { !it.isNullOrBlank() } || weight != null || height != null || goal != null
 }
 
 data class Partner(
@@ -159,6 +164,158 @@ sealed class PartnerMutationApiResult {
     ) : PartnerMutationApiResult()
 }
 
+data class WorkoutTag(val id: Int, val name: String)
+
+data class TagUpsertRequest(val code: String, val name: String)
+
+data class UserSurveyRequest(
+    val weight: Int,
+    val height: Int,
+    val goal: String? = null,
+    val recommendedTagsId: List<Int> = emptyList(),
+    val excludedTagsId: List<Int> = emptyList()
+)
+
+sealed class TagListApiResult {
+    data class Success(
+        val tags: List<WorkoutTag>, val httpStatus: Int,
+        val renewedAccessToken: String? = null, val renewedRefreshToken: String? = null
+    ) : TagListApiResult()
+    data class Failure(
+        val httpStatus: Int?, val message: String,
+        val renewedAccessToken: String? = null, val renewedRefreshToken: String? = null
+    ) : TagListApiResult()
+}
+
+sealed class TagMutationApiResult {
+    data class Success(
+        val httpStatus: Int, val renewedAccessToken: String? = null, val renewedRefreshToken: String? = null
+    ) : TagMutationApiResult()
+    data class Failure(
+        val httpStatus: Int?, val message: String, val fieldErrors: Map<String, List<String>> = emptyMap(),
+        val renewedAccessToken: String? = null, val renewedRefreshToken: String? = null
+    ) : TagMutationApiResult()
+}
+
+sealed class SurveyApiResult {
+    data class Success(
+        val httpStatus: Int, val renewedAccessToken: String? = null, val renewedRefreshToken: String? = null
+    ) : SurveyApiResult()
+    data class Failure(
+        val httpStatus: Int?, val message: String,
+        val renewedAccessToken: String? = null, val renewedRefreshToken: String? = null,
+        val fieldErrors: Map<String, List<String>> = emptyMap()
+    ) : SurveyApiResult()
+}
+
+sealed class GoalApiResult {
+    data class Success(
+        val goal: String?, val httpStatus: Int,
+        val renewedAccessToken: String? = null, val renewedRefreshToken: String? = null
+    ) : GoalApiResult()
+    data class Failure(
+        val httpStatus: Int?, val message: String,
+        val renewedAccessToken: String? = null, val renewedRefreshToken: String? = null
+    ) : GoalApiResult()
+}
+
+sealed class UserTagIdsApiResult {
+    data class Success(
+        val tagIds: List<Int>, val httpStatus: Int,
+        val renewedAccessToken: String? = null, val renewedRefreshToken: String? = null
+    ) : UserTagIdsApiResult()
+    data class Failure(
+        val httpStatus: Int?, val message: String,
+        val renewedAccessToken: String? = null, val renewedRefreshToken: String? = null
+    ) : UserTagIdsApiResult()
+}
+
+/** Exercise records from GET /api/exercises. */
+data class ServerExercise(
+    val id: Int,
+    val name: String,
+    val description: String,
+    val animation: String,
+    val defaultCalories: Double,
+    val reward: Int
+)
+
+data class TaskExerciseLink(val exerciseId: Int, val repeats: Int)
+
+data class TaskExerciseDetails(
+    val exerciseId: Int,
+    val name: String,
+    val description: String,
+    val animation: String,
+    val defaultCalories: Double,
+    val reward: Int,
+    val repeats: Int
+)
+
+data class ExerciseUpsertRequest(
+    val name: String,
+    val description: String,
+    val animation: String,
+    val defaultCalories: Double,
+    val reward: Int
+)
+
+data class TaskUpsertRequest(
+    val name: String,
+    val description: String,
+    val estimatedDurationMinutes: Int,
+    val coverImage: String
+)
+
+data class ServerWorkoutTask(
+    val id: String,
+    val name: String,
+    val description: String,
+    val estimatedDurationMinutes: Int,
+    val coverImage: String,
+    val tags: List<String>,
+    val tagIds: List<Int>,
+    val exerciseSteps: String,
+    val exerciseTips: String,
+    val estimatedCalories: Int,
+    val reward: Int,
+    val exerciseLinks: List<TaskExerciseLink> = emptyList(),
+    val exerciseDetails: List<TaskExerciseDetails> = emptyList()
+)
+
+sealed class CatalogMutationApiResult {
+    data class Success(
+        val httpStatus: Int,
+        val renewedAccessToken: String? = null,
+        val renewedRefreshToken: String? = null
+    ) : CatalogMutationApiResult()
+    data class Failure(
+        val httpStatus: Int?,
+        val message: String,
+        val fieldErrors: Map<String, List<String>> = emptyMap(),
+        val renewedAccessToken: String? = null,
+        val renewedRefreshToken: String? = null
+    ) : CatalogMutationApiResult()
+}
+
+sealed class WorkoutCatalogApiResult {
+    data class Success(
+        val tasks: List<ServerWorkoutTask>,
+        val tags: List<WorkoutTag>,
+        val httpStatus: Int,
+        val exercises: List<ServerExercise> = emptyList(),
+        val renewedAccessToken: String? = null,
+        val renewedRefreshToken: String? = null
+    ) : WorkoutCatalogApiResult()
+
+    data class Failure(
+        val httpStatus: Int?,
+        val message: String,
+        val renewedAccessToken: String? = null,
+        val renewedRefreshToken: String? = null
+    ) : WorkoutCatalogApiResult()
+}
+
 data class LoginApiRequest(val identifier: String, val password: String)
 
 sealed class LoginApiResult {
@@ -221,6 +378,14 @@ object AuthEndpoints {
     const val UPDATE_CURRENT_USER = "/api/users/me"
     const val CONFIRM_CURRENT_USER_EMAIL = "/api/users/me/email-confirm"
     const val PARTNERS = "/api/partners"
+    const val TAGS = "/api/tags"
+    const val EXERCISES = "/api/exercises"
+    const val TASKS = "/api/tasks"
+    const val USER_SURVEY = "/api/users/me/survey"
+    const val USER_GOAL = "/api/users/me/goal"
+    // The backend specification spells this route with one "m": recomended.
+    const val USER_RECOMMENDED_TAGS = "/api/users/me/recomended-tags"
+    const val USER_EXCLUDED_TAGS = "/api/users/me/excluded-tags"
 }
 
 /**
@@ -250,6 +415,36 @@ object AuthApi {
     @Volatile private var lastRefreshSourceToken: String? = null
     @Volatile private var lastRefreshResult: RefreshTokenApiResult.Success? = null
     @Volatile private var lastRefreshAtMillis: Long = 0L
+
+    private fun requestRaw(
+        baseUrl: String, path: String, method: String, rawPayload: String, accessTokenValue: String
+    ): HttpResult {
+        val base = baseUrl.trim().trimEnd('/')
+        require(base.startsWith("http://") || base.startsWith("https://")) { "Укажи корректный адрес сервера." }
+        val connection = (URL(base + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 15_000
+            readTimeout = 20_000
+            useCaches = false
+            setRequestProperty("Accept", "application/json, application/problem+json")
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("Authorization", "Bearer $accessTokenValue")
+            doOutput = true
+        }
+        try {
+            connection.outputStream.use { it.write(rawPayload.toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            val stream = when {
+                status == HttpURLConnection.HTTP_NO_CONTENT || status == HttpURLConnection.HTTP_NOT_MODIFIED -> null
+                status >= 400 -> connection.errorStream
+                else -> connection.inputStream
+            }
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            return HttpResult(status, body, connection.getHeaderField("Authorization"))
+        } finally {
+            connection.disconnect()
+        }
+    }
 
     private fun request(
         baseUrl: String,
@@ -670,6 +865,25 @@ object AuthApi {
         }
     }
 
+
+    /** Authenticated request variant for endpoints whose body is a top-level JSON array. */
+    private fun requestAuthorizedRaw(
+        baseUrl: String, path: String, method: String, rawPayload: String,
+        accessTokenValue: String, storedRefreshToken: String?
+    ): AuthorizedHttpResult {
+        var response = requestRaw(baseUrl, path, method, rawPayload, accessTokenValue)
+        if (response.status != 401 || storedRefreshToken.isNullOrBlank()) return AuthorizedHttpResult(response)
+        return when (val refreshed = refreshTokenSafely(baseUrl, storedRefreshToken)) {
+            is RefreshTokenApiResult.Success -> {
+                response = requestRaw(baseUrl, path, method, rawPayload, refreshed.accessToken)
+                AuthorizedHttpResult(response, refreshed.accessToken, refreshed.refreshToken)
+            }
+            is RefreshTokenApiResult.Failure -> AuthorizedHttpResult(
+                response.copy(status = refreshed.httpStatus ?: 503), refreshError = "Не удалось обновить сессию после HTTP 401. ${refreshed.message}"
+            )
+        }
+    }
+
     /** POST /api/auth/logout with JWT in Authorization and refreshToken in JSON. */
     fun logout(baseUrl: String, accessToken: String, refreshToken: String?): AuthActionApiResult = try {
         require(!refreshToken.isNullOrBlank()) { "Refresh-токен не найден. Выполни вход заново." }
@@ -807,6 +1021,198 @@ object AuthApi {
         AuthActionApiResult.Failure(null, networkErrorMessage(error))
     }
 
+    /** GET /api/tags. The backend returns a plain JSON array of {id, name}. */
+    fun getTags(baseUrl: String, jwt: String, storedRefreshToken: String?): TagListApiResult = try {
+        val result = requestAuthorized(
+            baseUrl, AuthEndpoints.TAGS, method = "GET", payload = null,
+            accessTokenValue = jwt, storedRefreshToken = storedRefreshToken
+        )
+        if (result.response.status !in 200..299) {
+            TagListApiResult.Failure(
+                result.response.status,
+                result.refreshError ?: serverMessage(result.response, "Не удалось загрузить теги"),
+                result.renewedAccessToken, result.renewedRefreshToken
+            )
+        } else {
+            val array = result.response.jsonArray() ?: result.response.json()?.let { root ->
+                root.optJSONArray("data") ?: root.optJSONArray("items") ?: root.optJSONArray("tags")
+            }
+            if (array == null) TagListApiResult.Failure(
+                result.response.status, "Сервер вернул некорректный список тегов.",
+                result.renewedAccessToken, result.renewedRefreshToken
+            ) else {
+                val tags = buildList {
+                    for (index in 0 until array.length()) {
+                        val item = array.optJSONObject(index) ?: continue
+                        val id = item.optInt("id", 0)
+                        val name = item.optString("name", "").trim()
+                        if (id > 0 && name.isNotBlank()) add(WorkoutTag(id, name))
+                    }
+                }
+                TagListApiResult.Success(tags, result.response.status, result.renewedAccessToken, result.renewedRefreshToken)
+            }
+        }
+    } catch (error: Exception) {
+        TagListApiResult.Failure(null, networkErrorMessage(error))
+    }
+
+    /** GET /api/tags/{id}. */
+    fun getTagById(baseUrl: String, jwt: String, storedRefreshToken: String?, id: Int): TagListApiResult = try {
+        require(id > 0) { "Некорректный ID тега." }
+        val result = requestAuthorized(
+            baseUrl, "${AuthEndpoints.TAGS}/$id", method = "GET", payload = null,
+            accessTokenValue = jwt, storedRefreshToken = storedRefreshToken
+        )
+        if (result.response.status !in 200..299) TagListApiResult.Failure(
+            result.response.status, result.refreshError ?: serverMessage(result.response, "Не удалось загрузить тег"),
+            result.renewedAccessToken, result.renewedRefreshToken
+        ) else {
+            val root = result.response.json()
+            val item = root?.optJSONObject("data") ?: root?.optJSONObject("tag") ?: root
+            val tag = item?.let { WorkoutTag(it.optInt("id", 0), it.optString("name", "").trim()) }
+            if (tag == null || tag.id <= 0 || tag.name.isBlank()) TagListApiResult.Failure(
+                result.response.status, "Сервер вернул некорректный тег.",
+                result.renewedAccessToken, result.renewedRefreshToken
+            ) else TagListApiResult.Success(listOf(tag), result.response.status, result.renewedAccessToken, result.renewedRefreshToken)
+        }
+    } catch (error: Exception) {
+        TagListApiResult.Failure(null, networkErrorMessage(error))
+    }
+
+    /** POST /api/tags. The server enforces the ADMIN role. */
+    fun createTag(baseUrl: String, jwt: String, storedRefreshToken: String?, tag: TagUpsertRequest): TagMutationApiResult =
+        mutateTag(baseUrl, jwt, storedRefreshToken, AuthEndpoints.TAGS, "POST", tag)
+
+    /** PUT /api/tags/{id}; the backend replaces code/name but preserves the internal ID. */
+    fun updateTag(baseUrl: String, jwt: String, storedRefreshToken: String?, id: Int, tag: TagUpsertRequest): TagMutationApiResult = try {
+        require(id > 0) { "Некорректный ID тега." }
+        mutateTag(baseUrl, jwt, storedRefreshToken, "${AuthEndpoints.TAGS}/$id", "PUT", tag)
+    } catch (error: Exception) {
+        TagMutationApiResult.Failure(null, networkErrorMessage(error))
+    }
+
+    private fun mutateTag(
+        baseUrl: String, jwt: String, storedRefreshToken: String?, path: String, method: String,
+        tag: TagUpsertRequest
+    ): TagMutationApiResult = try {
+        require(jwt.isNotBlank()) { "Сначала войдите в приложение." }
+        require(tag.code.isNotBlank() && tag.code.length <= 50) { "Код тега обязателен и не должен превышать 50 символов." }
+        require(tag.name.isNotBlank() && tag.name.length <= 100) { "Название тега обязательно и не должно превышать 100 символов." }
+        val payload = JSONObject().put("code", tag.code.trim()).put("name", tag.name.trim())
+        val result = requestAuthorized(baseUrl, path, method, payload, jwt, storedRefreshToken)
+        if (result.response.status in 200..299) TagMutationApiResult.Success(
+            result.response.status, result.renewedAccessToken, result.renewedRefreshToken
+        ) else TagMutationApiResult.Failure(
+            result.response.status,
+            result.refreshError ?: serverMessage(result.response, "Не удалось сохранить тег"),
+            fieldErrors(result.response), result.renewedAccessToken, result.renewedRefreshToken
+        )
+    } catch (error: Exception) {
+        TagMutationApiResult.Failure(null, networkErrorMessage(error))
+    }
+
+    /** DELETE /api/tags/{id}. The server enforces the ADMIN role. */
+    fun deleteTag(baseUrl: String, jwt: String, storedRefreshToken: String?, id: Int): TagMutationApiResult = try {
+        require(id > 0) { "Некорректный ID тега." }
+        val result = requestAuthorized(
+            baseUrl, "${AuthEndpoints.TAGS}/$id", method = "DELETE", payload = null,
+            accessTokenValue = jwt, storedRefreshToken = storedRefreshToken
+        )
+        if (result.response.status in 200..299) TagMutationApiResult.Success(
+            result.response.status, result.renewedAccessToken, result.renewedRefreshToken
+        ) else TagMutationApiResult.Failure(
+            result.response.status,
+            result.refreshError ?: serverMessage(result.response, "Не удалось удалить тег"),
+            fieldErrors(result.response), result.renewedAccessToken, result.renewedRefreshToken
+        )
+    } catch (error: Exception) {
+        TagMutationApiResult.Failure(null, networkErrorMessage(error))
+    }
+
+    /** POST /api/users/me/survey. Survey is created once; weight and height are required. */
+    fun createUserSurvey(
+        baseUrl: String, jwt: String, storedRefreshToken: String?, survey: UserSurveyRequest
+    ): SurveyApiResult = try {
+        require(survey.weight in 0..700) { "Вес должен быть в диапазоне от 0 до 700 кг." }
+        require(survey.height in 0..300) { "Рост должен быть в диапазоне от 0 до 300 см." }
+        val payload = JSONObject().apply {
+            put("weight", survey.weight)
+            put("height", survey.height)
+            survey.goal?.trim()?.takeIf { it.isNotEmpty() }?.let { put("goal", it) }
+            if (survey.recommendedTagsId.isNotEmpty()) {
+                put("recommendedTagsId", JSONArray().apply { survey.recommendedTagsId.distinct().forEach { put(it) } })
+            }
+            if (survey.excludedTagsId.isNotEmpty()) {
+                put("excludedTagsId", JSONArray().apply { survey.excludedTagsId.distinct().forEach { put(it) } })
+            }
+        }
+        val result = requestAuthorized(
+            baseUrl, AuthEndpoints.USER_SURVEY, method = "POST", payload = payload,
+            accessTokenValue = jwt, storedRefreshToken = storedRefreshToken
+        )
+        if (result.response.status in 200..299) SurveyApiResult.Success(
+            result.response.status, result.renewedAccessToken, result.renewedRefreshToken
+        ) else SurveyApiResult.Failure(
+            result.response.status,
+            result.refreshError ?: serverMessage(result.response, "Не удалось сохранить анкету"),
+            result.renewedAccessToken, result.renewedRefreshToken, fieldErrors(result.response)
+        )
+    } catch (error: Exception) {
+        SurveyApiResult.Failure(null, networkErrorMessage(error))
+    }
+
+    /** GET /api/users/me/goal. */
+    fun getUserGoal(baseUrl: String, jwt: String, storedRefreshToken: String?): GoalApiResult = try {
+        val result = requestAuthorized(baseUrl, AuthEndpoints.USER_GOAL, "GET", null, jwt, storedRefreshToken)
+        if (result.response.status !in 200..299) GoalApiResult.Failure(
+            result.response.status, result.refreshError ?: serverMessage(result.response, "Не удалось загрузить цель"),
+            result.renewedAccessToken, result.renewedRefreshToken
+        ) else {
+            val json = result.response.json()
+            GoalApiResult.Success(json?.optString("goal")?.takeUnless { it.equals("null", true) }, result.response.status,
+                result.renewedAccessToken, result.renewedRefreshToken)
+        }
+    } catch (error: Exception) { GoalApiResult.Failure(null, networkErrorMessage(error)) }
+
+    /** PUT /api/users/me/goal. An empty goal is sent as null per the contract. */
+    fun updateUserGoal(baseUrl: String, jwt: String, storedRefreshToken: String?, goal: String?): SurveyApiResult = try {
+        val payload = JSONObject().put("goal", goal?.trim()?.takeIf { it.isNotEmpty() } ?: JSONObject.NULL)
+        val result = requestAuthorized(baseUrl, AuthEndpoints.USER_GOAL, "PUT", payload, jwt, storedRefreshToken)
+        if (result.response.status in 200..299) SurveyApiResult.Success(result.response.status, result.renewedAccessToken, result.renewedRefreshToken)
+        else SurveyApiResult.Failure(result.response.status, result.refreshError ?: serverMessage(result.response, "Не удалось изменить цель"), result.renewedAccessToken, result.renewedRefreshToken, fieldErrors(result.response))
+    } catch (error: Exception) { SurveyApiResult.Failure(null, networkErrorMessage(error)) }
+
+    fun getRecommendedTags(baseUrl: String, jwt: String, storedRefreshToken: String?): UserTagIdsApiResult =
+        getUserTagIds(baseUrl, jwt, storedRefreshToken, AuthEndpoints.USER_RECOMMENDED_TAGS)
+
+    fun getExcludedTags(baseUrl: String, jwt: String, storedRefreshToken: String?): UserTagIdsApiResult =
+        getUserTagIds(baseUrl, jwt, storedRefreshToken, AuthEndpoints.USER_EXCLUDED_TAGS)
+
+    private fun getUserTagIds(baseUrl: String, jwt: String, storedRefreshToken: String?, path: String): UserTagIdsApiResult = try {
+        val result = requestAuthorized(baseUrl, path, "GET", null, jwt, storedRefreshToken)
+        if (result.response.status !in 200..299) UserTagIdsApiResult.Failure(
+            result.response.status, result.refreshError ?: serverMessage(result.response, "Не удалось загрузить выбранные теги"),
+            result.renewedAccessToken, result.renewedRefreshToken
+        ) else {
+            val ids = result.response.json()?.optJSONArray("tagsId")
+            val parsed = buildList { if (ids != null) for (index in 0 until ids.length()) ids.optInt(index).takeIf { it > 0 }?.let(::add) }
+            UserTagIdsApiResult.Success(parsed, result.response.status, result.renewedAccessToken, result.renewedRefreshToken)
+        }
+    } catch (error: Exception) { UserTagIdsApiResult.Failure(null, networkErrorMessage(error)) }
+
+    fun updateRecommendedTags(baseUrl: String, jwt: String, storedRefreshToken: String?, tagIds: List<Int>): SurveyApiResult =
+        updateUserTagIds(baseUrl, jwt, storedRefreshToken, AuthEndpoints.USER_RECOMMENDED_TAGS, tagIds)
+
+    fun updateExcludedTags(baseUrl: String, jwt: String, storedRefreshToken: String?, tagIds: List<Int>): SurveyApiResult =
+        updateUserTagIds(baseUrl, jwt, storedRefreshToken, AuthEndpoints.USER_EXCLUDED_TAGS, tagIds)
+
+    private fun updateUserTagIds(baseUrl: String, jwt: String, storedRefreshToken: String?, path: String, tagIds: List<Int>): SurveyApiResult = try {
+        val payload = JSONObject().put("tagsId", JSONArray().apply { tagIds.distinct().filter { it > 0 }.forEach { put(it) } })
+        val result = requestAuthorized(baseUrl, path, "PUT", payload, jwt, storedRefreshToken)
+        if (result.response.status in 200..299) SurveyApiResult.Success(result.response.status, result.renewedAccessToken, result.renewedRefreshToken)
+        else SurveyApiResult.Failure(result.response.status, result.refreshError ?: serverMessage(result.response, "Не удалось сохранить выбранные теги"), result.renewedAccessToken, result.renewedRefreshToken, fieldErrors(result.response))
+    } catch (error: Exception) { SurveyApiResult.Failure(null, networkErrorMessage(error)) }
+
     /** GET /api/partners. The response is a JSON array of partner objects. */
     fun getPartners(baseUrl: String, jwt: String, storedRefreshToken: String?): PartnerListApiResult = try {
         val result = requestAuthorized(
@@ -925,6 +1331,276 @@ object AuthApi {
         PartnerMutationApiResult.Failure(null, networkErrorMessage(error))
     }
 
+    /** POST /api/exercises and PUT /api/exercises/{id}. */
+    fun createExercise(baseUrl: String, jwt: String, storedRefreshToken: String?, exercise: ExerciseUpsertRequest): CatalogMutationApiResult =
+        mutateExercise(baseUrl, jwt, storedRefreshToken, AuthEndpoints.EXERCISES, "POST", exercise)
+
+    fun updateExercise(baseUrl: String, jwt: String, storedRefreshToken: String?, id: Int, exercise: ExerciseUpsertRequest): CatalogMutationApiResult =
+        mutateExercise(baseUrl, jwt, storedRefreshToken, "${AuthEndpoints.EXERCISES}/$id", "PUT", exercise)
+
+    fun deleteExercise(baseUrl: String, jwt: String, storedRefreshToken: String?, id: Int): CatalogMutationApiResult =
+        deleteCatalogItem(baseUrl, jwt, storedRefreshToken, "${AuthEndpoints.EXERCISES}/$id", "упражнение")
+
+    private fun mutateExercise(
+        baseUrl: String, jwt: String, storedRefreshToken: String?, path: String, method: String,
+        exercise: ExerciseUpsertRequest
+    ): CatalogMutationApiResult = try {
+        require(exercise.name.isNotBlank() && exercise.name.length <= 255) { "Название обязательно и не длиннее 255 символов." }
+        require(exercise.animation.isNotBlank() && exercise.animation.length <= 255 && isHttpUrl(exercise.animation)) { "Укажите корректную ссылку на анимацию длиной до 255 символов." }
+        require(exercise.defaultCalories > 0.0 && exercise.defaultCalories.isFinite()) { "Калории должны быть числом больше нуля." }
+        require(exercise.reward > 0) { "Награда должна быть целым числом больше нуля." }
+        val payload = JSONObject().apply {
+            put("name", exercise.name.trim())
+            put("descriprion", exercise.description.trim())
+            put("Animation", exercise.animation.trim())
+            put("DefaultCalories", exercise.defaultCalories)
+            put("Reward", exercise.reward)
+        }
+        val result = requestAuthorized(baseUrl, path, method, payload, jwt, storedRefreshToken)
+        if (result.response.status in 200..299) CatalogMutationApiResult.Success(result.response.status, result.renewedAccessToken, result.renewedRefreshToken)
+        else CatalogMutationApiResult.Failure(result.response.status, result.refreshError ?: serverMessage(result.response, "Не удалось сохранить упражнение"), fieldErrors(result.response), result.renewedAccessToken, result.renewedRefreshToken)
+    } catch (error: Exception) { CatalogMutationApiResult.Failure(null, networkErrorMessage(error)) }
+
+    /** POST /api/tasks and PUT /api/tasks/{id}. */
+    fun createTask(baseUrl: String, jwt: String, storedRefreshToken: String?, task: TaskUpsertRequest): CatalogMutationApiResult =
+        mutateTask(baseUrl, jwt, storedRefreshToken, AuthEndpoints.TASKS, "POST", task)
+
+    fun updateTask(baseUrl: String, jwt: String, storedRefreshToken: String?, id: String, task: TaskUpsertRequest): CatalogMutationApiResult =
+        mutateTask(baseUrl, jwt, storedRefreshToken, "${AuthEndpoints.TASKS}/$id", "PUT", task)
+
+    fun deleteTask(baseUrl: String, jwt: String, storedRefreshToken: String?, id: String): CatalogMutationApiResult =
+        deleteCatalogItem(baseUrl, jwt, storedRefreshToken, "${AuthEndpoints.TASKS}/$id", "задание")
+
+    private fun mutateTask(
+        baseUrl: String, jwt: String, storedRefreshToken: String?, path: String, method: String,
+        task: TaskUpsertRequest
+    ): CatalogMutationApiResult = try {
+        require(task.name.isNotBlank() && task.name.length <= 255) { "Название задания обязательно и не длиннее 255 символов." }
+        require(task.estimatedDurationMinutes > 0) { "Длительность должна быть больше нуля." }
+        require(task.coverImage.isNotBlank() && task.coverImage.length <= 255 && isHttpUrl(task.coverImage)) { "Укажите корректную ссылку на обложку длиной до 255 символов." }
+        val payload = JSONObject().apply {
+            put("name", task.name.trim())
+            put("description", task.description.trim())
+            put("estimatedDurationMinutes", task.estimatedDurationMinutes)
+            put("coverImage", task.coverImage.trim())
+        }
+        val result = requestAuthorized(baseUrl, path, method, payload, jwt, storedRefreshToken)
+        if (result.response.status in 200..299) CatalogMutationApiResult.Success(result.response.status, result.renewedAccessToken, result.renewedRefreshToken)
+        else CatalogMutationApiResult.Failure(result.response.status, result.refreshError ?: serverMessage(result.response, "Не удалось сохранить задание"), fieldErrors(result.response), result.renewedAccessToken, result.renewedRefreshToken)
+    } catch (error: Exception) { CatalogMutationApiResult.Failure(null, networkErrorMessage(error)) }
+
+    /** PUT /api/tasks/{id}/exercises. The order of the array is the exercise order. */
+    fun updateTaskExercises(baseUrl: String, jwt: String, storedRefreshToken: String?, taskId: String, links: List<TaskExerciseLink>): CatalogMutationApiResult = try {
+        require(links.all { it.exerciseId > 0 && it.repeats > 0 }) { "У каждого упражнения должно быть задано положительное число повторений." }
+        require(links.map { it.exerciseId }.distinct().size == links.size) { "Одно упражнение нельзя добавить в задание дважды." }
+        val payload = JSONArray().apply { links.forEach { link -> put(JSONObject().put("exerciseId", link.exerciseId).put("repeats", link.repeats)) } }
+        // The endpoint contract requires a raw JSON array rather than an object.
+        val response = requestAuthorizedRaw(baseUrl, "${AuthEndpoints.TASKS}/$taskId/exercises", "PUT", payload.toString(), jwt, storedRefreshToken)
+        if (response.response.status in 200..299) CatalogMutationApiResult.Success(response.response.status, response.renewedAccessToken, response.renewedRefreshToken)
+        else CatalogMutationApiResult.Failure(response.response.status, response.refreshError ?: serverMessage(response.response, "Не удалось обновить состав задания"), fieldErrors(response.response), response.renewedAccessToken, response.renewedRefreshToken)
+    } catch (error: Exception) { CatalogMutationApiResult.Failure(null, networkErrorMessage(error)) }
+
+    /** PUT /api/tasks/{id}/tags. */
+    fun updateTaskTags(baseUrl: String, jwt: String, storedRefreshToken: String?, taskId: String, tagIds: List<Int>): CatalogMutationApiResult = try {
+        val payload = JSONObject().put("tagIds", JSONArray().apply { tagIds.distinct().filter { it > 0 }.forEach { put(it) } })
+        val result = requestAuthorized(baseUrl, "${AuthEndpoints.TASKS}/$taskId/tags", "PUT", payload, jwt, storedRefreshToken)
+        if (result.response.status in 200..299) CatalogMutationApiResult.Success(result.response.status, result.renewedAccessToken, result.renewedRefreshToken)
+        else CatalogMutationApiResult.Failure(result.response.status, result.refreshError ?: serverMessage(result.response, "Не удалось обновить теги задания"), fieldErrors(result.response), result.renewedAccessToken, result.renewedRefreshToken)
+    } catch (error: Exception) { CatalogMutationApiResult.Failure(null, networkErrorMessage(error)) }
+
+    private fun deleteCatalogItem(baseUrl: String, jwt: String, storedRefreshToken: String?, path: String, itemName: String): CatalogMutationApiResult = try {
+        val result = requestAuthorized(baseUrl, path, "DELETE", null, jwt, storedRefreshToken)
+        if (result.response.status in 200..299) CatalogMutationApiResult.Success(result.response.status, result.renewedAccessToken, result.renewedRefreshToken)
+        else CatalogMutationApiResult.Failure(result.response.status, result.refreshError ?: serverMessage(result.response, "Не удалось удалить $itemName"), fieldErrors(result.response), result.renewedAccessToken, result.renewedRefreshToken)
+    } catch (error: Exception) { CatalogMutationApiResult.Failure(null, networkErrorMessage(error)) }
+
+    private fun isHttpUrl(value: String): Boolean = runCatching {
+        val url = URL(value.trim())
+        (url.protocol == "http" || url.protocol == "https") && !url.host.isNullOrBlank()
+    }.getOrDefault(false)
+
+    /**
+     * Loads the actual workout catalog from the 02.12 backend contract:
+     * GET /api/tasks, GET /api/exercises, GET /api/tags and the per-task
+     * /exercises + /tags relations. No local demo records are used here.
+     */
+    fun getWorkoutCatalog(
+        baseUrl: String,
+        jwt: String,
+        storedRefreshToken: String?
+    ): WorkoutCatalogApiResult {
+        return try {
+        require(jwt.isNotBlank()) { "Для загрузки тренировок необходимо войти в аккаунт." }
+
+        var activeJwt = jwt
+        var activeRefresh = storedRefreshToken
+        var lastStatus: Int? = null
+
+        fun authorizedGet(path: String): AuthorizedHttpResult {
+            val result = requestAuthorized(
+                baseUrl = baseUrl,
+                path = path,
+                method = "GET",
+                payload = null,
+                accessTokenValue = activeJwt,
+                storedRefreshToken = activeRefresh
+            )
+            lastStatus = result.response.status
+            if (!result.renewedAccessToken.isNullOrBlank()) activeJwt = result.renewedAccessToken
+            if (!result.renewedRefreshToken.isNullOrBlank()) activeRefresh = result.renewedRefreshToken
+            return result
+        }
+
+        fun arrayOrWrapped(response: HttpResult, vararg keys: String): JSONArray? {
+            response.jsonArray()?.let { return it }
+            val root = response.json() ?: return null
+            return root.optJSONArray("data")
+                ?: keys.firstNotNullOfOrNull { key -> root.optJSONArray(key) }
+                ?: root.optJSONObject("data")?.let { data -> keys.firstNotNullOfOrNull { key -> data.optJSONArray(key) } }
+        }
+
+        // Tags supply human-readable labels for each task's tagIds.
+        val tagResponse = authorizedGet(AuthEndpoints.TAGS)
+        if (tagResponse.response.status !in 200..299) return WorkoutCatalogApiResult.Failure(
+            tagResponse.response.status,
+            tagResponse.refreshError ?: serverMessage(tagResponse.response, "Не удалось загрузить теги тренировок"),
+            activeJwt.takeIf { it != jwt }, activeRefresh.takeIf { it != storedRefreshToken }
+        )
+        val tagArray = arrayOrWrapped(tagResponse.response, "tags", "items")
+            ?: return WorkoutCatalogApiResult.Failure(tagResponse.response.status, "Сервер вернул некорректный список тегов.", activeJwt.takeIf { it != jwt }, activeRefresh.takeIf { it != storedRefreshToken })
+        val tags = buildList {
+            for (index in 0 until tagArray.length()) {
+                val item = tagArray.optJSONObject(index) ?: continue
+                val id = item.optInt("id", 0)
+                val name = item.optString("name", "").trim()
+                if (id > 0 && name.isNotBlank()) add(WorkoutTag(id, name))
+            }
+        }
+        val tagById = tags.associateBy { it.id }
+
+        // Exercise details are separate from tasks; a task only stores exercise IDs + repeats.
+        val exerciseResponse = authorizedGet(AuthEndpoints.EXERCISES)
+        if (exerciseResponse.response.status !in 200..299) return WorkoutCatalogApiResult.Failure(
+            exerciseResponse.response.status,
+            exerciseResponse.refreshError ?: serverMessage(exerciseResponse.response, "Не удалось загрузить упражнения"),
+            activeJwt.takeIf { it != jwt }, activeRefresh.takeIf { it != storedRefreshToken }
+        )
+        val exerciseArray = arrayOrWrapped(exerciseResponse.response, "exercises", "items")
+            ?: return WorkoutCatalogApiResult.Failure(exerciseResponse.response.status, "Сервер вернул некорректный список упражнений.", activeJwt.takeIf { it != jwt }, activeRefresh.takeIf { it != storedRefreshToken })
+        val exercises = buildList {
+            for (index in 0 until exerciseArray.length()) {
+                val item = exerciseArray.optJSONObject(index) ?: continue
+                val id = item.optInt("id", 0)
+                val name = item.optString("name", "").trim()
+                if (id <= 0 || name.isBlank()) continue
+                add(
+                    ServerExercise(
+                        id = id,
+                        name = name,
+                        description = item.optString("descriprion", item.optString("description", "")),
+                        animation = item.optString("Animation", item.optString("animation", "")),
+                        defaultCalories = item.optDouble("DefaultCalories", item.optDouble("defaultCalories", 0.0)).coerceAtLeast(0.0),
+                        reward = item.optInt("Reward", item.optInt("reward", 0)).coerceAtLeast(0)
+                    )
+                )
+            }
+        }.associateBy { it.id }
+
+        val taskResponse = authorizedGet(AuthEndpoints.TASKS)
+        if (taskResponse.response.status !in 200..299) return WorkoutCatalogApiResult.Failure(
+            taskResponse.response.status,
+            taskResponse.refreshError ?: serverMessage(taskResponse.response, "Не удалось загрузить список тренировок"),
+            activeJwt.takeIf { it != jwt }, activeRefresh.takeIf { it != storedRefreshToken }
+        )
+        val taskArray = arrayOrWrapped(taskResponse.response, "tasks", "items")
+            ?: return WorkoutCatalogApiResult.Failure(taskResponse.response.status, "Сервер вернул некорректный список тренировок.", activeJwt.takeIf { it != jwt }, activeRefresh.takeIf { it != storedRefreshToken })
+
+        val tasks = mutableListOf<ServerWorkoutTask>()
+        for (index in 0 until taskArray.length()) {
+            val taskJson = taskArray.optJSONObject(index) ?: continue
+            val taskId = taskJson.optString("id", "").trim()
+            val taskName = taskJson.optString("name", "").trim()
+            if (taskId.isBlank() || taskName.isBlank()) continue
+
+            val linkResponse = authorizedGet("${AuthEndpoints.TASKS}/$taskId/exercises")
+            if (linkResponse.response.status !in 200..299) return WorkoutCatalogApiResult.Failure(
+                linkResponse.response.status,
+                linkResponse.refreshError ?: serverMessage(linkResponse.response, "Не удалось загрузить состав тренировки «$taskName»"),
+                activeJwt.takeIf { it != jwt }, activeRefresh.takeIf { it != storedRefreshToken }
+            )
+            val linkArray = arrayOrWrapped(linkResponse.response, "exercises", "items")
+                ?: return WorkoutCatalogApiResult.Failure(linkResponse.response.status, "Сервер вернул некорректный состав тренировки «$taskName».", activeJwt.takeIf { it != jwt }, activeRefresh.takeIf { it != storedRefreshToken })
+            val links = buildList {
+                for (linkIndex in 0 until linkArray.length()) {
+                    val link = linkArray.optJSONObject(linkIndex) ?: continue
+                    val exerciseId = link.optInt("exerciseId", 0)
+                    val repeats = link.optInt("repeats", 0)
+                    if (exerciseId > 0 && repeats > 0) add(TaskExerciseLink(exerciseId, repeats))
+                }
+            }
+
+            val tagLinkResponse = authorizedGet("${AuthEndpoints.TASKS}/$taskId/tags")
+            if (tagLinkResponse.response.status !in 200..299) return WorkoutCatalogApiResult.Failure(
+                tagLinkResponse.response.status,
+                tagLinkResponse.refreshError ?: serverMessage(tagLinkResponse.response, "Не удалось загрузить теги тренировки «$taskName»"),
+                activeJwt.takeIf { it != jwt }, activeRefresh.takeIf { it != storedRefreshToken }
+            )
+            val tagIdsArray = tagLinkResponse.response.json()?.optJSONArray("tagIds")
+                ?: tagLinkResponse.response.json()?.optJSONObject("data")?.optJSONArray("tagIds")
+            val taskTagIds = buildList {
+                if (tagIdsArray != null) for (tagIndex in 0 until tagIdsArray.length()) {
+                    tagIdsArray.optInt(tagIndex).takeIf { it > 0 }?.let(::add)
+                }
+            }.distinct()
+            val exerciseDetails = links.mapNotNull { link -> exercises[link.exerciseId]?.let { it to link.repeats } }
+            val steps = exerciseDetails.joinToString("\n") { (exercise, repeats) ->
+                "${exercise.name}|Повторений: $repeats"
+            }
+            val tips = exerciseDetails.map { it.first.description }.filter { it.isNotBlank() }.distinct().joinToString("\n")
+            val calories = exerciseDetails.sumOf { (exercise, repeats) -> exercise.defaultCalories * repeats }.toInt().coerceAtLeast(0)
+            val reward = exerciseDetails.sumOf { (exercise, _) -> exercise.reward }.coerceAtLeast(0)
+            val tagNames = taskTagIds.mapNotNull { id -> tagById[id]?.name ?: "Тег #$id" }
+
+            tasks += ServerWorkoutTask(
+                id = taskId,
+                name = taskName,
+                description = taskJson.optString("description", "").trim(),
+                estimatedDurationMinutes = taskJson.optInt("estimatedDurationMinutes", 0).coerceAtLeast(0),
+                coverImage = taskJson.optString("coverImage", "").trim(),
+                tags = tagNames,
+                tagIds = taskTagIds,
+                exerciseSteps = steps,
+                exerciseTips = tips,
+                estimatedCalories = calories,
+                reward = reward,
+                exerciseLinks = links,
+                exerciseDetails = exerciseDetails.map { (exercise, repeats) ->
+                    TaskExerciseDetails(
+                        exerciseId = exercise.id,
+                        name = exercise.name,
+                        description = exercise.description,
+                        animation = exercise.animation,
+                        defaultCalories = exercise.defaultCalories,
+                        reward = exercise.reward,
+                        repeats = repeats
+                    )
+                }
+            )
+        }
+
+        WorkoutCatalogApiResult.Success(
+            tasks = tasks,
+            tags = tags,
+            exercises = exercises.values.sortedBy { it.id },
+            httpStatus = lastStatus ?: 200,
+            renewedAccessToken = activeJwt.takeIf { it != jwt },
+            renewedRefreshToken = activeRefresh.takeIf { it != storedRefreshToken }
+        )
+        } catch (error: Exception) {
+            WorkoutCatalogApiResult.Failure(null, networkErrorMessage(error))
+        }
+    }
+
     private fun parsePartner(json: JSONObject): Partner = Partner(
         id = json.optInt("id", 0),
         name = json.optString("name", ""),
@@ -983,6 +1659,24 @@ object AuthApi {
                 }
             }
         }.orEmpty()
+        val coinHistoryArray = listOf(
+            "coinBalanceHistory", "coin_balance_history", "sportCoinsHistory", "sport_coins_history",
+            "coinHistory", "coin_history", "balanceHistory", "balance_history"
+        ).firstNotNullOfOrNull { key -> sources.firstNotNullOfOrNull { it.optJSONArray(key) } }
+        val coinHistory = coinHistoryArray?.let { array ->
+            buildList {
+                for (index in 0 until array.length()) {
+                    val item = array.opt(index)
+                    val value = when (item) {
+                        is Number -> item.toInt()
+                        is JSONObject -> item.optInt("balance", item.optInt("coins", item.optInt("value", 0)))
+                        is String -> item.replace(" ", "").toIntOrNull() ?: 0
+                        else -> 0
+                    }
+                    add(value.coerceAtLeast(0))
+                }
+            }
+        }.orEmpty()
 
         return UserProfile(
             login = string("login", "username", "userName"),
@@ -990,6 +1684,7 @@ object AuthApi {
             phone = string("phone", "phoneNumber", "phone_number"),
             nickname = string("nickname", "nickName", "nick_name"),
             birthDate = string("birthDate", "birth_date", "dateOfBirth", "date_of_birth"),
+            goal = string("goal"),
             height = string("height", "heightCm", "height_cm"),
             weight = string("weight", "weightKg", "weight_kg"),
             gender = string("gender", "sex"),
@@ -997,7 +1692,8 @@ object AuthApi {
             sportCoins = integer("sportCoins", "sport_coins", "coins", "balance"),
             totalMinutes = integer("totalMinutes", "total_minutes", "trainingMinutes", "training_minutes", "minutesTrained", "minutes_trained", "totalTrainingMinutes", "total_training_minutes"),
             favoriteCount = integer("favoriteCount", "favorite_count", "favoritesCount", "favorites_count", "favoriteWorkoutsCount", "favorite_workouts_count"),
-            activityValues = activity
+            activityValues = activity,
+            coinBalanceHistory = coinHistory
         )
     }
 }
