@@ -1477,6 +1477,34 @@ namespace sport_app_server
 
                 return Results.Ok();
             });
+            app.MapPut("/api/shop/categories/{categoryId:int}", async (int categoryId, CategoryRequest request, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+
+                Category? category = db.Categories.Where(c => c.Id == categoryId).FirstOrDefault();
+                if (category == null)
+                    return Results.NotFound();
+
+                if (string.IsNullOrEmpty(request.Name))
+                    errors["Name"] = new[] { "Имя категории обязательно" };
+                else if (request.Name.Length > 50)
+                    errors["Name"] = new[] { "Имя должно быть не длиннее 50 символов" };
+
+                CheckResult checkUrl = Tools.CheckHttpUrl(request.Icon);
+                if (checkUrl.error)
+                    errors["Icon"] = new[] { checkUrl.errorMessage };
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+
+                category.Name = request.Name;
+                category.Icon = request.Icon;
+
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            });
             app.Run();
         }
         
