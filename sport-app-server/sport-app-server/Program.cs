@@ -1649,6 +1649,22 @@ namespace sport_app_server
 
                 return Results.Ok();
             });
+            app.MapPost("/api/shop/promocodes", async(PromocodeRequest request, sportappContext db) =>
+            {
+
+            });
+            //app.MapPost("/api/shop/items/{itemId:Guid}/buy", async (Guid itemId, ClaimsPrincipal user, sportappContext db) =>
+            //{
+            //    var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            //    Guid userGuid;
+            //    if (userId == null || !Guid.TryParse(userId, out userGuid))
+            //        return Results.InternalServerError();
+            //    User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+            //    if (currentUser == null)
+            //        return Results.InternalServerError();
+
+
+            //}).RequireAuthorization();
             app.Run();
         }
         
