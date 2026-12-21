@@ -1695,6 +1695,28 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
                 return Results.Ok();
             });
+            app.MapPost("/api/shop/promocodes/{promocodeId:guid}/revoke", async (Guid promocodeId, sportappContext db) =>
+            {
+                var promocode = db.Promocodes.Where(p => p.Id == promocodeId).FirstOrDefault();
+                if (promocode == null)
+                    return Results.NotFound();
+                if (promocode.Status == "CLAIMED")
+                    return Results.Conflict(new[] { "Промокод уже выдан пользователю, изменение невозможно" });
+                promocode.Status = "EXPIRED";
+                await db.SaveChangesAsync();
+                return Results.Ok();
+            });
+            app.MapPost("/api/shop/promocodes/{promocodeId:guid}/restore", async (Guid promocodeId, sportappContext db) =>
+            {
+                var promocode = db.Promocodes.Where(p => p.Id == promocodeId).FirstOrDefault();
+                if (promocode == null)
+                    return Results.NotFound();
+                if (promocode.Status == "CLAIMED")
+                    return Results.Conflict(new[] { "Промокод уже выдан пользователю, изменение невозможно" });
+                promocode.Status = "AVAILABLE";
+                await db.SaveChangesAsync();
+                return Results.Ok();
+            });
             //app.MapPost("/api/shop/items/{itemId:Guid}/buy", async (Guid itemId, ClaimsPrincipal user, sportappContext db) =>
             //{
             //    var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
