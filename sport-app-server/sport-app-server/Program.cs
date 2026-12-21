@@ -34,6 +34,14 @@ namespace sport_app_server
     public record ExerciseInTaskRequest(int ExerciseId, int Repeats);
     public record TagsInTasksRequest(List<int> TagIds);
     public record TaskTagsAnswer(List<int> TagIds);
+    public record CategoryRequest(string Name, string Icon);
+    public record CategoryAnswer(int Id, string Name, string Icon);
+    public record ItemRequest(int? PartnerId, int? CategoryId, string Name, int? Price, bool? IsConsumable);
+    public record ItemAnswer(Guid Id, int PartnerId, int CategoryId, string Name, int Price, bool IsConsumable);
+    public record PromocodeRequest(Guid? ItemId, string Code, string Status);
+    public record PromocodeAnswer(Guid Id, Guid ItemId, string Code, string Status, Guid? ClaimedByUserId, DateTime? ClaimedAt);
+    public record BuyRequest(string IdempotencyKey);
+    public record BuyAnswer(string Promocode);
     public class Program
     {
         
@@ -1440,6 +1448,407 @@ namespace sport_app_server
 
                 return Results.Ok(new TaskTagsAnswer(tagIds));
             }).RequireAuthorization();
+            app.MapGet("/api/shop/categories", async (sportappContext db) => //-----------------------------------------------------------
+            {
+                return await db.Categories.Select(c => new CategoryAnswer(c.Id, c.Name, c.Icon)).ToListAsync();
+            }).RequireAuthorization();
+            app.MapGet("/api/shop/categories/{categoryId:int}", async (int categoryId, sportappContext db) =>
+            {
+                var category = await db.Categories.Where(c => c.Id == categoryId).Select(c => new CategoryAnswer(c.Id, c.Name, c.Icon)).FirstOrDefaultAsync();
+                if (category == null)
+                    return Results.NotFound();
+                return Results.Ok(category);
+            }).RequireAuthorization();
+            app.MapPost("/api/shop/categories", async (CategoryRequest request, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+                if (string.IsNullOrEmpty(request.Name))
+                    errors["Name"] = new[] { "Имя категории обязательно" };
+                else if (request.Name.Length > 50)
+                    errors["Name"] = new[] { "Имя должно быть не длиннее 50 символов" };
+
+                CheckResult checkUrl = Tools.CheckHttpUrl(request.Icon);
+                if (checkUrl.error)
+                    errors["Icon"] = new[] { checkUrl.errorMessage };
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                Category newCategory = new Category();
+                newCategory.Name = request.Name;
+                newCategory.Icon = request.Icon;
+
+                await db.Categories.AddAsync(newCategory);
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapPut("/api/shop/categories/{categoryId:int}", async (int categoryId, CategoryRequest request, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+
+                Category? category = db.Categories.Where(c => c.Id == categoryId).FirstOrDefault();
+                if (category == null)
+                    return Results.NotFound();
+
+                if (string.IsNullOrEmpty(request.Name))
+                    errors["Name"] = new[] { "Имя категории обязательно" };
+                else if (request.Name.Length > 50)
+                    errors["Name"] = new[] { "Имя должно быть не длиннее 50 символов" };
+
+                CheckResult checkUrl = Tools.CheckHttpUrl(request.Icon);
+                if (checkUrl.error)
+                    errors["Icon"] = new[] { checkUrl.errorMessage };
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+
+                category.Name = request.Name;
+                category.Icon = request.Icon;
+
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapDelete("/api/shop/categories/{categoryId:int}", async (int categoryId, sportappContext db) =>
+            {
+
+                Category? category = db.Categories.Where(c => c.Id == categoryId).FirstOrDefault();
+                if (category == null)
+                    return Results.NotFound();
+
+                db.Categories.Remove(category);
+
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapGet("/api/shop/items", async (sportappContext db) =>
+            {
+                return await db.Items.Select(i => new ItemAnswer(i.Id, i.PartnerId, i.CategoryId, i.Name, i.Price, i.IsConsumable)).ToListAsync();
+            }).RequireAuthorization();
+            app.MapGet("/api/shop/items/{itemId:Guid}", async (Guid itemId, sportappContext db) =>
+            {
+                var item = await db.Items
+                    .Where(i => i.Id == itemId)
+                    .Select(i => new ItemAnswer(i.Id, i.PartnerId, i.CategoryId, i.Name, i.Price, i.IsConsumable))
+                    .FirstOrDefaultAsync();
+                if (item == null)
+                    return Results.NotFound();
+                return Results.Ok(item);
+            }).RequireAuthorization();
+            app.MapPost("/api/shop/items", async (ItemRequest request, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+                if (request.PartnerId.HasValue)
+                {
+                    if (!await db.Partners.AnyAsync(p => p.Id == request.PartnerId.Value))
+                        errors["PartnerId"] = new[] { "Партнёра с таким Id не существует" };
+                }
+                else
+                {
+                    errors["PartnerId"] = new[] { "Id партнёра обязателен" };
+                }
+
+                if (request.CategoryId.HasValue)
+                {
+                    if (!await db.Categories.AnyAsync(c => c.Id == request.CategoryId.Value))
+                        errors["CategoryId"] = new[] { "Категории с таким Id не существует" };
+                }
+                else
+                {
+                    errors["CategoryId"] = new[] { "Id категории обязателен" };
+                }
+
+                if (string.IsNullOrEmpty(request.Name))
+                    errors["Name"] = new[] { "Имя обязательно" };
+                else if (request.Name.Length > 50)
+                    errors["Name"] = new[] { "Имя должно быть не длиннее 50 символов" };
+
+                if (request.Price.HasValue)
+                {
+                    if (request.Price < 0)
+                        errors["Price"] = new[] { "Цена должна быть не менее 0" };
+                }
+                else
+                {
+                    errors["Price"] = new[] { "Стоимость обязателена" };
+                }
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                if (!(request.PartnerId.HasValue && request.CategoryId.HasValue && request.Price.HasValue))
+                    return Results.InternalServerError();
+
+                Item newItem = new Item();
+                newItem.PartnerId = request.PartnerId.Value;
+                newItem.CategoryId = request.CategoryId.Value;
+                newItem.Name = request.Name;
+                newItem.Price = request.Price.Value;
+                newItem.IsConsumable = request.IsConsumable == null ? true : request.IsConsumable.Value;
+
+                await db.Items.AddAsync(newItem);
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapPut("/api/shop/items/{itemId:Guid}", async (Guid itemId, ItemRequest request, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+                Item? item = await db.Items.Where(i => i.Id == itemId).FirstOrDefaultAsync();
+                if (item == null)
+                    return Results.NotFound();
+                if (request.PartnerId.HasValue)
+                {
+                    if (!await db.Partners.AnyAsync(p => p.Id == request.PartnerId.Value))
+                        errors["PartnerId"] = new[] { "Партнёра с таким Id не существует" };
+                }
+                else
+                {
+                    errors["PartnerId"] = new[] { "Id партнёра обязателен" };
+                }
+
+                if (request.CategoryId.HasValue)
+                {
+                    if (!await db.Categories.AnyAsync(c => c.Id == request.CategoryId.Value))
+                        errors["CategoryId"] = new[] { "Категории с таким Id не существует" };
+                }
+                else
+                {
+                    errors["CategoryId"] = new[] { "Id категории обязателен" };
+                }
+
+                if (string.IsNullOrEmpty(request.Name))
+                    errors["Name"] = new[] { "Имя обязательно" };
+                else if (request.Name.Length > 50)
+                    errors["Name"] = new[] { "Имя должно быть не длиннее 50 символов" };
+
+                if (request.Price.HasValue)
+                {
+                    if (request.Price < 0)
+                        errors["Price"] = new[] { "Цена должна быть не менее 0" };
+                }
+                else
+                {
+                    errors["Price"] = new[] { "Стоимость обязателена" };
+                }
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                if (!(request.PartnerId.HasValue && request.CategoryId.HasValue && request.Price.HasValue))
+                    return Results.InternalServerError();
+
+                item.PartnerId = request.PartnerId.Value;
+                item.CategoryId = request.CategoryId.Value;
+                item.Name = request.Name;
+                item.Price = request.Price.Value;
+                item.IsConsumable = request.IsConsumable == null ? true : request.IsConsumable.Value;
+
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapDelete("/api/shop/items/{itemId:Guid}", async (Guid itemId, sportappContext db) =>
+            {
+
+                var item = await db.Items
+                    .Where(i => i.Id == itemId)
+                    .FirstOrDefaultAsync();
+
+                if (item == null)
+                    return Results.NotFound();
+                db.Items.Remove(item);
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapPost("/api/shop/promocodes", async(PromocodeRequest request, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+                if (!request.ItemId.HasValue)
+                    errors["ItemId"] = new[] { "Id предмета обязателен" };
+                else if (!await db.Items.AnyAsync(i => i.Id == request.ItemId.Value))
+                    errors["ItemId"] = new[] { "Предмет не найден" };
+
+                if (string.IsNullOrEmpty(request.Code))
+                    errors["Code"] = new[] { "Промокод обязателен" };
+                else if (request.Code.Length > 255)
+                    errors["Code"] = new[] { "Длина промокода не должна превышать 255 символов" };
+                else if (await db.Promocodes.AnyAsync(p => p.Code == request.Code))
+                    errors["Code"] = new[] { "Промокод должен быть уникальным" };
+
+                if (!string.IsNullOrEmpty(request.Status) && !new[] { "AVAILABLE", "EXPIRED" }.Contains(request.Status))
+                    errors["Status"] = new[] { "Недопустимый статус промокода" };
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+                if (!request.ItemId.HasValue)
+                    return Results.InternalServerError();
+
+                Promocode newPromocode = new Promocode();
+                newPromocode.ItemId = request.ItemId.Value;
+                newPromocode.Code = request.Code;
+                newPromocode.Status = string.IsNullOrEmpty(request.Status) ? "AVAILABLE" : request.Status;
+
+                db.Promocodes.Add(newPromocode);
+                await db.SaveChangesAsync();
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapGet("/api/shop/promocodes", async (sportappContext db) =>
+            {
+                return await db.Promocodes.Select(p => new { p.Id, p.ItemId, p.Code, p.Status, p.ClaimedByUserId, p.ClaimedAt}).ToListAsync();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapGet("/api/shop/promocodes/{promocodeId:guid}", async (Guid promocodeId, sportappContext db) =>
+            {
+                var promocode = db.Promocodes.Where(p => p.Id == promocodeId).Select(p => new PromocodeAnswer(p.Id, p.ItemId, p.Code, p.Status, p.ClaimedByUserId, p.ClaimedAt )).FirstOrDefault();
+                if (promocode == null)
+                    return Results.NotFound();
+                return Results.Ok(promocode);
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapPost("/api/shop/promocodes/{promocodeId:guid}/revoke", async (Guid promocodeId, sportappContext db) =>
+            {
+                var promocode = db.Promocodes.Where(p => p.Id == promocodeId).FirstOrDefault();
+                if (promocode == null)
+                    return Results.NotFound();
+                if (promocode.Status == "CLAIMED")
+                    return Results.Conflict(new[] { "Промокод уже выдан пользователю, изменение невозможно" });
+                promocode.Status = "EXPIRED";
+                await db.SaveChangesAsync();
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapPost("/api/shop/promocodes/{promocodeId:guid}/restore", async (Guid promocodeId, sportappContext db) =>
+            {
+                var promocode = db.Promocodes.Where(p => p.Id == promocodeId).FirstOrDefault();
+                if (promocode == null)
+                    return Results.NotFound();
+                if (promocode.Status == "CLAIMED")
+                    return Results.Conflict(new[] { "Промокод уже выдан пользователю, изменение невозможно" });
+                promocode.Status = "AVAILABLE";
+                await db.SaveChangesAsync();
+                return Results.Ok();
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
+            app.MapPost("/api/shop/items/{itemId:Guid}/buy", async (Guid itemId, BuyRequest request, ClaimsPrincipal user, sportappContext db) =>
+            {
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+                if (currentUser == null)
+                    return Results.InternalServerError();
+                var item = await db.Items.Where(i => i.Id == itemId).FirstOrDefaultAsync();
+                if (item == null)
+                    return Results.NotFound();
+                if (!item.IsConsumable && await db.Promocodes.AnyAsync(p => (p.ItemId == itemId && p.ClaimedByUserId == currentUser.Id)))
+                    return Results.Conflict(new[] { "Этот товар можно купить только один раз" });
+                var promocode = db.Promocodes.Where(p => (p.ItemId == itemId && p.Status == "AVAILABLE")).FirstOrDefault();
+                if (promocode == null)
+                    return Results.Conflict(new { error = "Этот товар временно недоступен: позиции закончились" });
+                var errors = new Dictionary<string, string[]>();
+                if (string.IsNullOrEmpty(request.IdempotencyKey))
+                    errors["IdempotencyKey"] = new[] { "Ключ транзации обязателен" };
+                else if (request.IdempotencyKey.Length > 255)
+                    errors["IdempotencyKey"] = new[] { "Ключ транзации должен быть не длиннее 255 символов" };
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                Transaction? oldTransaction = db.Transactions.Where(t => t.UserId == currentUser.Id && t.IdempotencyKey == request.IdempotencyKey).Include(t => t.BoughtItem).FirstOrDefault();
+                if (oldTransaction != null)
+                {
+                    var oldItem = oldTransaction.BoughtItem;
+                    var oldPromocode = await db.Promocodes
+                        .Where(p => p.ItemId == oldTransaction.BoughtItemId
+                                 && p.ClaimedByUserId == currentUser.Id
+                                 && p.Status == "CLAIMED")
+                        .OrderByDescending(p => p.ClaimedAt)
+                        .FirstOrDefaultAsync();
+                    if (oldPromocode != null)
+                        return Results.Ok(new BuyAnswer(oldPromocode.Code));
+                    else
+                        return Results.InternalServerError();
+                }
+
+                if (currentUser.Balance < item.Price)
+                    return Results.UnprocessableEntity(new { error = "Недостаточно средств" });
+
+                currentUser.Balance -= item.Price;
+                promocode.ClaimedByUserId = currentUser.Id;
+                promocode.ClaimedAt = DateTime.UtcNow;
+                promocode.Status = "CLAIMED";
+                if (item.Price != 0)
+                {
+                    Transaction transaction = new Transaction();
+                    transaction.UserId = currentUser.Id;
+                    transaction.Amount = -item.Price;
+                    transaction.TransactionType = "STORE_PURCHASE";
+                    transaction.BoughtItemId = item.Id;
+                    transaction.IdempotencyKey = request.IdempotencyKey;
+                    db.Transactions.Add(transaction);
+                }
+                await db.SaveChangesAsync();
+                return Results.Ok(new BuyAnswer(promocode.Code));
+            }).RequireAuthorization();
+            app.MapPost("/api/tasks/{taskId:Guid}/start", async (Guid taskId, ClaimsPrincipal user, sportappContext db) =>
+            {
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+                if (currentUser == null)
+                    return Results.InternalServerError();
+                var task = await db.Tasks.Where(t => t.Id == taskId).Include(t => t.ExerciseInTasks).FirstOrDefaultAsync();
+                if (task == null)
+                    return Results.NotFound();
+                // добавить проверку на уникальность юзерТаск
+                UserTask userTask = new UserTask();
+                userTask.Id = Guid.NewGuid();
+                userTask.TaskId = task.Id;
+                userTask.UserId = currentUser.Id;
+                userTask.Status = "IN_PROGRESS";
+                userTask.CreatedAt = DateTime.UtcNow;
+                userTask.RewardSum = 0;
+                db.UserTasks.Add(userTask);
+
+                foreach (var exercise in task.ExerciseInTasks)
+                {
+                    ExerciseJournal exerciseJournal = new ExerciseJournal();
+                    exerciseJournal.UserTaskId = userTask.Id;
+                    exerciseJournal.ExerciseId = exercise.ExerciseId;
+                    exerciseJournal.Status = "PENDING";
+                    exerciseJournal.Calories = 0;
+                    db.ExerciseJournals.Add(exerciseJournal);
+                }
+                await db.SaveChangesAsync();
+                return Results.Ok();
+            }).RequireAuthorization();
+            //app.MapPost("/api/tasks/{taskId:Guid}/cancel", async (Guid taskId, ClaimsPrincipal user, sportappContext db) =>
+            //{
+            //    var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            //    Guid userGuid;
+            //    if (userId == null || !Guid.TryParse(userId, out userGuid))
+            //        return Results.InternalServerError();
+            //    User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+            //    if (currentUser == null)
+            //        return Results.InternalServerError();
+            //    var task = await db.Tasks.Where(t => t.Id == taskId).FirstOrDefaultAsync();
+            //    if (task == null)
+            //        return Results.NotFound();
+            //    UserTask? userTask = db.UserTasks.Where(ut => ut.UserId == currentUser.Id && ut.TaskId == task.Id && ut.Status == "IN_PROGRESS").Include().FirstOrDefault();
+            //    if (userTask == null)
+            //        return Results.NotFound();
+
+            //    userTask.Status = "CANCELLED";
+            //    userTask.EndedAt = DateTime.UtcNow;
+
+            //    foreach (var exercise in task.ExerciseInTasks)
+
+            //    await db.SaveChangesAsync();
+            //    return Results.Ok();
+            //}).RequireAuthorization();
             app.Run();
         }
         
