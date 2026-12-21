@@ -36,6 +36,8 @@ namespace sport_app_server
     public record TaskTagsAnswer(List<int> TagIds);
     public record CategoryRequest(string Name, string Icon);
     public record CategoryAnswer(int Id, string Name, string Icon);
+    public record ItemRequest(int PartnerId, int CategoryId, string Name, int Price, bool IsConsumable);
+    public record ItemAnswer(Guid Id, int PartnerId, int CategoryId, string Name, int Price, bool IsConsumable);
     public class Program
     {
         
@@ -1518,6 +1520,20 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
 
                 return Results.Ok();
+            });
+            app.MapGet("/api/shop/items", async (sportappContext db) =>
+            {
+                return await db.Items.ToListAsync();
+            });
+            app.MapGet("/api/shop/items/{itemId:Guid}", async (Guid itemId, sportappContext db) =>
+            {
+                var item = await db.Items
+                    .Where(i => i.Id == itemId)
+                    .Select(i => new ItemAnswer(i.Id, i.PartnerId, i.CategoryId, i.Name, i.Price, i.IsConsumable))
+                    .FirstOrDefaultAsync();
+                if (item == null)
+                    return Results.NotFound();
+                return Results.Ok(item);
             });
             app.Run();
         }
