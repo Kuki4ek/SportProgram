@@ -40,6 +40,8 @@ namespace sport_app_server
     public record ItemAnswer(Guid Id, int PartnerId, int CategoryId, string Name, int Price, bool IsConsumable);
     public record PromocodeRequest(Guid? ItemId, string Code, string Status);
     public record PromocodeAnswer(Guid Id, Guid ItemId, string Code, string Status, Guid? ClaimedByUserId, DateTime? ClaimedAt);
+    public record BuyRequest(string IdempotencyKey);
+    public record BuyAnswer(string Promocode);
     public class Program
     {
         
@@ -1728,18 +1730,67 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
                 return Results.Ok();
             });
-            //app.MapPost("/api/shop/items/{itemId:Guid}/buy", async (Guid itemId, ClaimsPrincipal user, sportappContext db) =>
-            //{
-            //    var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-            //    Guid userGuid;
-            //    if (userId == null || !Guid.TryParse(userId, out userGuid))
-            //        return Results.InternalServerError();
-            //    User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
-            //    if (currentUser == null)
-            //        return Results.InternalServerError();
+            app.MapPost("/api/shop/items/{itemId:Guid}/buy", async (Guid itemId, BuyRequest request, ClaimsPrincipal user, sportappContext db) =>
+            {
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+                if (currentUser == null)
+                    return Results.InternalServerError();
+                var item = await db.Items.Where(i => i.Id == itemId).FirstOrDefaultAsync();
+                if (item == null)
+                    return Results.NotFound();
+                if (!item.IsConsumable && await db.Promocodes.AnyAsync(p => (p.ItemId == itemId && p.ClaimedByUserId == currentUser.Id)))
+                    return Results.Conflict(new[] { "Этот товар можно купить только один раз" });
+                var promocode = db.Promocodes.Where(p => (p.ItemId == itemId && p.Status == "AVAILABLE")).FirstOrDefault();
+                if (promocode == null)
+                    return Results.Conflict(new { error = "Этот товар временно недоступен: позиции закончились" });
+                var errors = new Dictionary<string, string[]>();
+                if (string.IsNullOrEmpty(request.IdempotencyKey))
+                    errors["IdempotencyKey"] = new[] { "Ключ транзации обязателен" };
+                else if (request.IdempotencyKey.Length > 255)
+                    errors["IdempotencyKey"] = new[] { "Ключ транзации должен быть не длиннее 255 символов" };
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
 
+                Transaction? oldTransaction = db.Transactions.Where(t => t.UserId == currentUser.Id && t.IdempotencyKey == request.IdempotencyKey).Include(t => t.BoughtItem).FirstOrDefault();
+                if (oldTransaction != null)
+                {
+                    var oldItem = oldTransaction.BoughtItem;
+                    var oldPromocode = await db.Promocodes
+                        .Where(p => p.ItemId == oldTransaction.BoughtItemId
+                                 && p.ClaimedByUserId == currentUser.Id
+                                 && p.Status == "CLAIMED")
+                        .OrderByDescending(p => p.ClaimedAt)
+                        .FirstOrDefaultAsync();
+                    if (oldPromocode != null)
+                        return Results.Ok(new BuyAnswer(oldPromocode.Code));
+                    else
+                        return Results.InternalServerError();
+                }
 
-            //}).RequireAuthorization();
+                if (currentUser.Balance < item.Price)
+                    return Results.UnprocessableEntity(new { error = "Недостаточно средств" });
+
+                currentUser.Balance -= item.Price;
+                promocode.ClaimedByUserId = currentUser.Id;
+                promocode.ClaimedAt = DateTime.UtcNow;
+                promocode.Status = "CLAIMED";
+                if (item.Price != 0)
+                {
+                    Transaction transaction = new Transaction();
+                    transaction.UserId = currentUser.Id;
+                    transaction.Amount = -item.Price;
+                    transaction.TransactionType = "STORE_PURCHASE";
+                    transaction.BoughtItemId = item.Id;
+                    transaction.IdempotencyKey = request.IdempotencyKey;
+                    db.Transactions.Add(transaction);
+                }
+                await db.SaveChangesAsync();
+                return Results.Ok(new BuyAnswer(promocode.Code));
+            }).RequireAuthorization();
             app.Run();
         }
         
