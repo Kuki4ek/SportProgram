@@ -1446,7 +1446,7 @@ namespace sport_app_server
             }).RequireAuthorization();
             app.MapGet("/api/shop/categories", async (sportappContext db) => //-----------------------------------------------------------
             {
-                return await db.Categories.ToListAsync();
+                return await db.Categories.Select(c => new CategoryAnswer(c.Id, c.Name, c.Icon)).ToListAsync();
             });
             app.MapGet("/api/shop/categories/{categoryId:int}", async (int categoryId, sportappContext db) =>
             {
