@@ -39,7 +39,7 @@ namespace sport_app_server
     public record ItemRequest(int? PartnerId, int? CategoryId, string Name, int? Price, bool? IsConsumable);
     public record ItemAnswer(Guid Id, int PartnerId, int CategoryId, string Name, int Price, bool IsConsumable);
     public record PromocodeRequest(Guid? ItemId, string Code, string Status);
-    public record PromocodeAnswer(Guid Id, Guid ItemId, string Code, string Status);
+    public record PromocodeAnswer(Guid Id, Guid ItemId, string Code, string Status, Guid? ClaimedByUserId, DateTime? ClaimedAt);
     public class Program
     {
         
@@ -1694,6 +1694,17 @@ namespace sport_app_server
                 db.Promocodes.Add(newPromocode);
                 await db.SaveChangesAsync();
                 return Results.Ok();
+            });
+            app.MapGet("/api/shop/promocodes", async (sportappContext db) =>
+            {
+                return await db.Promocodes.Select(p => new { p.Id, p.ItemId, p.Code, p.Status, p.ClaimedByUserId, p.ClaimedAt}).ToListAsync();
+            });
+            app.MapGet("/api/shop/promocodes/{promocodeId:guid}", async (Guid promocodeId, sportappContext db) =>
+            {
+                var promocode = db.Promocodes.Where(p => p.Id == promocodeId).Select(p => new PromocodeAnswer(p.Id, p.ItemId, p.Code, p.Status, p.ClaimedByUserId, p.ClaimedAt )).FirstOrDefault();
+                if (promocode == null)
+                    return Results.NotFound();
+                return Results.Ok(promocode);
             });
             app.MapPost("/api/shop/promocodes/{promocodeId:guid}/revoke", async (Guid promocodeId, sportappContext db) =>
             {
