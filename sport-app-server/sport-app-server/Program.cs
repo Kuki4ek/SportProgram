@@ -34,8 +34,8 @@ namespace sport_app_server
     public record ExerciseInTaskRequest(int ExerciseId, int Repeats);
     public record TagsInTasksRequest(List<int> TagIds);
     public record TaskTagsAnswer(List<int> TagIds);
-    public record CategoryRequest(string Name, string Image);
-    public record CategoryAnswer(string Name, string Image);
+    public record CategoryRequest(string Name, string Icon);
+    public record CategoryAnswer(int Id, string Name, string Icon);
     public class Program
     {
         
@@ -1444,14 +1444,38 @@ namespace sport_app_server
             }).RequireAuthorization();
             app.MapGet("/api/shop/categories", async (sportappContext db) => //-----------------------------------------------------------
             {
-                return db.Categories.ToListAsync();
+                return await db.Categories.ToListAsync();
             });
             app.MapGet("/api/shop/categories/{categoryId:int}", async (int categoryId, sportappContext db) =>
             {
-                var category = await db.Categories.Where(c => c.Id == categoryId).Select(c => new CategoryAnswer(c.Name, c.Icon)).FirstOrDefaultAsync();
+                var category = await db.Categories.Where(c => c.Id == categoryId).Select(c => new CategoryAnswer(c.Id, c.Name, c.Icon)).FirstOrDefaultAsync();
                 if (category == null)
                     return Results.NotFound();
                 return Results.Ok(category);
+            });
+            app.MapPost("/api/shop/categories", async (CategoryRequest request, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+                if (string.IsNullOrEmpty(request.Name))
+                    errors["Name"] = new[] { "Имя категории обязательно" };
+                else if (request.Name.Length > 50)
+                    errors["Name"] = new[] { "Имя должно быть не длиннее 50 символов" };
+
+                CheckResult checkUrl = Tools.CheckHttpUrl(request.Icon);
+                if (checkUrl.error)
+                    errors["Icon"] = new[] { checkUrl.errorMessage };
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                Category newCategory = new Category();
+                newCategory.Name = request.Name;
+                newCategory.Icon = request.Icon;
+
+                await db.Categories.AddAsync(newCategory);
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
             });
             app.Run();
         }
