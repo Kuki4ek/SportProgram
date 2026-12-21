@@ -388,6 +388,16 @@ object AuthEndpoints {
     const val USER_EXCLUDED_TAGS = "/api/users/me/excluded-tags"
 }
 
+/** Public response wrapper for feature APIs that reuse AuthApi's JWT refresh flow. */
+data class AuthorizedApiResponse(
+    val httpStatus: Int?,
+    val body: String,
+    val message: String,
+    val fieldErrors: Map<String, List<String>> = emptyMap(),
+    val renewedAccessToken: String? = null,
+    val renewedRefreshToken: String? = null
+)
+
 /**
  * HTTP client and DTO mapping for the C# backend. Authentication contract:
  * register/login -> refreshToken -> POST /refresh -> jwt + rotated refreshToken.
@@ -547,8 +557,8 @@ object AuthApi {
             401 -> "Сессия недействительна. Необходимо войти в приложение снова."
             403 -> "Недостаточно прав для выполнения операции (HTTP 403). Требуется роль ADMIN."
             404 -> "Запрашиваемая запись или endpoint не найдены (HTTP 404)."
-            409 -> "$fallback: такая запись уже существует (HTTP 409)."
-            422 -> "$fallback: сервер отклонил формат данных (HTTP 422)."
+            409 -> "$fallback. Операция конфликтует с текущим состоянием записи (HTTP 409)."
+            422 -> "$fallback. Недостаточно средств для покупки (HTTP 422)."
             429 -> "Слишком много запросов. Подожди и попробуй ещё раз."
             in 500..599 -> "Ошибка сервера (${result.status}). Проверь журнал C# API."
             else -> "$fallback (HTTP ${result.status})."
@@ -882,6 +892,45 @@ object AuthApi {
                 response.copy(status = refreshed.httpStatus ?: 503), refreshError = "Не удалось обновить сессию после HTTP 401. ${refreshed.message}"
             )
         }
+    }
+
+    /**
+     * Executes a feature API request with Bearer authentication and the same one-time
+     * refresh-and-retry behavior used by the account endpoints.
+     */
+    fun executeAuthorizedJsonRequest(
+        baseUrl: String,
+        path: String,
+        method: String,
+        payload: JSONObject? = null,
+        accessTokenValue: String,
+        storedRefreshToken: String?
+    ): AuthorizedApiResponse = try {
+        val result = requestAuthorized(
+            baseUrl = baseUrl,
+            path = path,
+            method = method,
+            payload = payload,
+            accessTokenValue = accessTokenValue,
+            storedRefreshToken = storedRefreshToken
+        )
+        val response = result.response
+        val success = response.status in 200..299
+        AuthorizedApiResponse(
+            httpStatus = response.status,
+            body = response.body,
+            message = if (success) "" else result.refreshError
+                ?: serverMessage(response, "Не удалось выполнить запрос к серверу"),
+            fieldErrors = fieldErrors(response),
+            renewedAccessToken = result.renewedAccessToken,
+            renewedRefreshToken = result.renewedRefreshToken
+        )
+    } catch (error: Exception) {
+        AuthorizedApiResponse(
+            httpStatus = null,
+            body = "",
+            message = networkErrorMessage(error)
+        )
     }
 
     /** POST /api/auth/logout with JWT in Authorization and refreshToken in JSON. */

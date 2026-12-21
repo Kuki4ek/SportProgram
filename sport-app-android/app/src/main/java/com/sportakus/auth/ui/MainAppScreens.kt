@@ -38,6 +38,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import com.sportakus.auth.data.api.UserProfile
 import com.sportakus.auth.data.api.ProfileUpdateRequest
 import com.sportakus.auth.data.api.Partner
+import com.sportakus.auth.data.api.ShopCategory
+import com.sportakus.auth.data.api.ShopItem
+import com.sportakus.auth.data.api.ShopItemRequest
 import com.sportakus.auth.data.api.WorkoutTag
 import com.sportakus.auth.data.api.TaskExerciseDetails
 import com.airbnb.lottie.compose.LottieAnimation
@@ -179,8 +182,13 @@ fun MainAppScreen(
     startOnShop: Boolean = false,
     coinBalanceHistory: List<Int>,
     streakDays: Int,
-    shopProducts: List<ShopProduct>,
+    shopProducts: List<ShopItem>,
+    shopCategories: List<ShopCategory>,
     partners: List<Partner>,
+    shopLoading: Boolean,
+    shopMessage: String?,
+    buyingShopItemId: String?,
+    purchasedPromocode: String?,
     isAdmin: Boolean,
     roleLabel: String,
     activeWorkoutTitle: String?,
@@ -196,9 +204,13 @@ fun MainAppScreen(
     onAddPartner: () -> Unit,
     onOpenShop: () -> Unit,
     onConsumeStartOnShop: () -> Unit,
-    onSaveShopProduct: (ShopProduct) -> Unit,
-    onDeleteShopProduct: (ShopProduct) -> Unit,
-    onToggleShopProductVisibility: (ShopProduct) -> Unit,
+    onCreateShopProduct: (ShopItemRequest) -> Unit,
+    onUpdateShopProduct: (String, ShopItemRequest) -> Unit,
+    onDeleteShopProduct: (ShopItem) -> Unit,
+    onBuyShopProduct: (ShopItem) -> Unit,
+    onDismissShopPurchase: () -> Unit,
+    onManageShopCategories: () -> Unit,
+    onManageShopPromocodes: () -> Unit,
     onLogout: () -> Unit,
     onRequestEmailCode: (String, (Boolean, String) -> Unit) -> Unit,
     onProfileSave: (ProfileUpdateRequest, Set<Int>, Set<Int>, (Boolean, String) -> Unit) -> Unit
@@ -262,13 +274,22 @@ fun MainAppScreen(
             )
             MainTab.SHOP -> ShopScreen(
                 products = shopProducts,
+                categories = shopCategories,
                 partners = partners,
                 isAdmin = isAdmin,
+                isLoading = shopLoading,
+                message = shopMessage,
+                buyingItemId = buyingShopItemId,
+                purchaseCode = purchasedPromocode,
+                onDismissPurchase = onDismissShopPurchase,
                 onOpenPartners = onOpenPartners,
                 onAddPartner = onAddPartner,
-                onSaveProduct = onSaveShopProduct,
+                onOpenCategories = onManageShopCategories,
+                onOpenPromocodes = onManageShopPromocodes,
+                onCreateProduct = onCreateShopProduct,
+                onUpdateProduct = onUpdateShopProduct,
                 onDeleteProduct = onDeleteShopProduct,
-                onToggleProductVisibility = onToggleShopProductVisibility
+                onBuyProduct = onBuyShopProduct
             )
             MainTab.FAVORITES -> FavoriteWorkoutsScreen(
                 exercises = exercises.filter { it.id in favoriteExerciseIds },

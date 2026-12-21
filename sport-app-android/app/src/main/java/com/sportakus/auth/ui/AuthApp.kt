@@ -61,6 +61,14 @@ import com.sportakus.auth.data.api.ExerciseUpsertRequest
 import com.sportakus.auth.data.api.TaskUpsertRequest
 import com.sportakus.auth.data.api.TaskExerciseLink
 import com.sportakus.auth.data.api.CatalogMutationApiResult
+import com.sportakus.auth.data.api.ShopApi
+import com.sportakus.auth.data.api.ShopApiResult
+import com.sportakus.auth.data.api.ShopCategory
+import com.sportakus.auth.data.api.ShopCategoryRequest
+import com.sportakus.auth.data.api.ShopItem
+import com.sportakus.auth.data.api.ShopItemRequest
+import com.sportakus.auth.data.api.ShopPromocode
+import com.sportakus.auth.data.api.ShopPromocodeRequest
 import com.sportakus.auth.data.api.CurrentUserApiResult
 import com.sportakus.auth.data.token.TokenStore
 import kotlinx.coroutines.Dispatchers
@@ -102,7 +110,9 @@ private enum class AuthDestination {
     ADMIN_TAG_EDITOR,
     PARTNERS,
     PARTNER_DETAILS,
-    PARTNER_EDITOR
+    PARTNER_EDITOR,
+    ADMIN_SHOP_CATEGORIES,
+    ADMIN_SHOP_PROMOCODES
 }
 
 @Composable
@@ -146,7 +156,15 @@ fun AuthApp() {
     var coinBalanceHistory by remember { mutableStateOf<List<Int>>(emptyList()) }
     var streakDays by remember { mutableStateOf(0) }
     var mainReturnToShop by rememberSaveable { mutableStateOf(false) }
-    val shopProducts = remember { mutableStateListOf<ShopProduct>() }
+    val shopProducts = remember { mutableStateListOf<ShopItem>() }
+    val shopCategories = remember { mutableStateListOf<ShopCategory>() }
+    val shopPromocodes = remember { mutableStateListOf<ShopPromocode>() }
+    var shopLoading by remember { mutableStateOf(false) }
+    var shopPromocodesLoading by remember { mutableStateOf(false) }
+    var shopSaving by remember { mutableStateOf(false) }
+    var shopMessage by remember { mutableStateOf<String?>(null) }
+    var buyingShopItemId by remember { mutableStateOf<String?>(null) }
+    var purchasedPromocode by remember { mutableStateOf<String?>(null) }
     var activeWorkoutTitle by rememberSaveable { mutableStateOf<String?>(null) }
     var activeWorkoutSeconds by rememberSaveable { mutableStateOf(0) }
     var activeWorkoutPaused by rememberSaveable { mutableStateOf(false) }
@@ -168,12 +186,10 @@ fun AuthApp() {
         coinBalanceHistory = readCoinBalanceHistory(preferences, currentAccountKey)
         streakDays = readWorkoutStreak(preferences, currentAccountKey)
         shopProducts.clear()
-        shopProducts.addAll(readLocalShopProducts(preferences, currentAccountKey))
-    }
-    val persistShopProducts: () -> Unit = {
-        preferences.edit()
-            .putString(shopProductsPreferenceKey(currentAccountKey), encodeLocalShopProducts(shopProducts))
-            .apply()
+        shopCategories.clear()
+        shopPromocodes.clear()
+        purchasedPromocode = null
+        shopMessage = null
     }
     val toggleFavorite: (String) -> Unit = { id ->
         val next = if (id in favoriteExerciseIds) favoriteExerciseIds - id else favoriteExerciseIds + id
@@ -250,6 +266,124 @@ fun AuthApp() {
                     }
                 }
                 partnerLoading = false
+            }
+        }
+    }
+
+    val persistShopTokens: (ShopApiResult<*>, String?) -> Unit = { result, previousRefresh ->
+        // Store the custom-getter property in a local variable so Kotlin can smart-cast it.
+        val renewedAccessToken = result.renewedAccessToken
+        if (!renewedAccessToken.isNullOrBlank()) {
+            val renewedRefreshToken = result.renewedRefreshToken ?: previousRefresh
+            TokenStore.saveTokens(context, renewedAccessToken, renewedRefreshToken)
+        }
+    }
+
+    val reportShopFailure: (ShopApiResult.Failure) -> Unit = { result ->
+        shopMessage = result.message
+        if (result.httpStatus == 401) requireFreshLogin("Сессия магазина истекла. Войди в аккаунт повторно.")
+    }
+
+    val loadShopCatalog: () -> Unit = {
+        val accessToken = TokenStore.getAccessToken(context)
+        val refreshToken = TokenStore.getRefreshToken(context)
+        if (accessToken.isNullOrBlank() || isGuestSession) {
+            shopProducts.clear()
+            shopCategories.clear()
+            shopMessage = "Для просмотра магазина необходимо войти в аккаунт."
+        } else if (!shopLoading) {
+            shopLoading = true
+            shopMessage = null
+            coroutineScope.launch {
+                when (val categoriesResult = withContext(Dispatchers.IO) {
+                    ShopApi.getCategories(serverBaseUrl, accessToken, refreshToken)
+                }) {
+                    is ShopApiResult.Success -> {
+                        persistShopTokens(categoriesResult, refreshToken)
+                        shopCategories.clear()
+                        shopCategories.addAll(categoriesResult.data.sortedBy { it.name.lowercase(Locale.ROOT) })
+                        val activeAccess = TokenStore.getAccessToken(context) ?: accessToken
+                        val activeRefresh = TokenStore.getRefreshToken(context) ?: refreshToken
+                        when (val itemsResult = withContext(Dispatchers.IO) {
+                            ShopApi.getItems(serverBaseUrl, activeAccess, activeRefresh)
+                        }) {
+                            is ShopApiResult.Success -> {
+                                persistShopTokens(itemsResult, activeRefresh)
+                                shopProducts.clear()
+                                shopProducts.addAll(itemsResult.data)
+                                shopMessage = null
+                            }
+                            is ShopApiResult.Failure -> {
+                                persistShopTokens(itemsResult, activeRefresh)
+                                shopProducts.clear()
+                                reportShopFailure(itemsResult)
+                            }
+                            is ShopApiResult.EmptySuccess -> Unit
+                        }
+                    }
+                    is ShopApiResult.Failure -> {
+                        persistShopTokens(categoriesResult, refreshToken)
+                        reportShopFailure(categoriesResult)
+                        shopProducts.clear()
+                    }
+                    is ShopApiResult.EmptySuccess -> shopMessage = "Сервер вернул пустой ответ вместо списка категорий."
+                }
+                shopLoading = false
+            }
+        }
+    }
+
+    val loadShopPromocodes: () -> Unit = {
+        val accessToken = TokenStore.getAccessToken(context)
+        val refreshToken = TokenStore.getRefreshToken(context)
+        if (accessToken.isNullOrBlank() || !jwtHasAdminRole(accessToken)) {
+            shopMessage = "Управление промокодами доступно только пользователям с ролью ADMIN."
+        } else if (!shopPromocodesLoading) {
+            shopPromocodesLoading = true
+            shopMessage = null
+            coroutineScope.launch {
+                when (val result = withContext(Dispatchers.IO) {
+                    ShopApi.getPromocodes(serverBaseUrl, accessToken, refreshToken)
+                }) {
+                    is ShopApiResult.Success -> {
+                        persistShopTokens(result, refreshToken)
+                        shopPromocodes.clear()
+                        shopPromocodes.addAll(result.data.sortedBy { it.code.lowercase(Locale.ROOT) })
+                        shopMessage = null
+                    }
+                    is ShopApiResult.Failure -> {
+                        persistShopTokens(result, refreshToken)
+                        reportShopFailure(result)
+                    }
+                    is ShopApiResult.EmptySuccess -> shopMessage = "Сервер вернул пустой список промокодов."
+                }
+                shopPromocodesLoading = false
+            }
+        }
+    }
+
+    val runShopMutation: (suspend () -> ShopApiResult<*>, String, () -> Unit) -> Unit = { operation, successMessage, afterSuccess ->
+        if (!shopSaving) {
+            val previousRefresh = TokenStore.getRefreshToken(context)
+            shopSaving = true
+            shopMessage = null
+            coroutineScope.launch {
+                val result = withContext(Dispatchers.IO) { operation() }
+                persistShopTokens(result, previousRefresh)
+                shopSaving = false
+                when (result) {
+                    is ShopApiResult.EmptySuccess -> {
+                        shopMessage = null
+                        afterSuccess()
+                        notice = successMessage
+                    }
+                    is ShopApiResult.Success<*> -> {
+                        shopMessage = null
+                        afterSuccess()
+                        notice = successMessage
+                    }
+                    is ShopApiResult.Failure -> reportShopFailure(result)
+                }
             }
         }
     }
@@ -450,6 +584,51 @@ fun AuthApp() {
         }
     }
 
+    val buyShopProduct: (ShopItem) -> Unit = { item ->
+        val accessToken = TokenStore.getAccessToken(context)
+        val refreshToken = TokenStore.getRefreshToken(context)
+        when {
+            accessToken.isNullOrBlank() -> shopMessage = "Для покупки необходимо войти в аккаунт."
+            buyingShopItemId != null -> Unit
+            else -> {
+                val preferenceKey = shopPurchaseIdempotencyPreferenceKey(currentAccountKey, item.id)
+                val idempotencyKey = preferences.getString(preferenceKey, null)?.takeIf { it.isNotBlank() }
+                    ?: java.util.UUID.randomUUID().toString().also {
+                        preferences.edit().putString(preferenceKey, it).apply()
+                    }
+                buyingShopItemId = item.id
+                shopMessage = null
+                coroutineScope.launch {
+                    when (val result = withContext(Dispatchers.IO) {
+                        ShopApi.buyItem(serverBaseUrl, item.id, idempotencyKey, accessToken, refreshToken)
+                    }) {
+                        is ShopApiResult.Success -> {
+                            persistShopTokens(result, refreshToken)
+                            preferences.edit().remove(preferenceKey).apply()
+                            purchasedPromocode = result.data.promocode
+                            shopMessage = null
+                            // Balance is authoritative on GET /api/users/me; refresh the profile after purchase.
+                            currentProfile = currentProfile.copy(sportCoins = (currentProfile.sportCoins - item.price).coerceAtLeast(0))
+                            persistCoinBalance(currentProfile.sportCoins)
+                            loadCurrentProfile()
+                        }
+                        is ShopApiResult.Failure -> {
+                            persistShopTokens(result, refreshToken)
+                            // Definite validation/business failures did not create a transaction;
+                            // clear the pending key so a later intentional attempt gets a fresh one.
+                            if (result.httpStatus in setOf(400, 404, 409, 422)) {
+                                preferences.edit().remove(preferenceKey).apply()
+                            }
+                            reportShopFailure(result)
+                        }
+                        is ShopApiResult.EmptySuccess -> shopMessage = "Покупка прошла, но сервер не вернул промокод. Обратись к администратору."
+                    }
+                    buyingShopItemId = null
+                }
+            }
+        }
+    }
+
     LaunchedEffect(activeWorkoutTitle, activeWorkoutPaused) {
         if (activeWorkoutTitle.isNullOrBlank()) {
             activeWorkoutSeconds = 0
@@ -615,6 +794,8 @@ fun AuthApp() {
             AuthDestination.PARTNERS -> AuthDestination.MAIN_APP
             AuthDestination.PARTNER_DETAILS -> AuthDestination.PARTNERS
             AuthDestination.PARTNER_EDITOR -> AuthDestination.PARTNERS
+            AuthDestination.ADMIN_SHOP_CATEGORIES -> { mainReturnToShop = true; AuthDestination.MAIN_APP }
+            AuthDestination.ADMIN_SHOP_PROMOCODES -> { mainReturnToShop = true; AuthDestination.MAIN_APP }
         }
     }
 
@@ -1360,7 +1541,12 @@ fun AuthApp() {
                             coinBalanceHistory = currentProfile.coinBalanceHistory.ifEmpty { coinBalanceHistory },
                             streakDays = streakDays,
                             shopProducts = shopProducts.toList(),
+                            shopCategories = shopCategories.toList(),
                             partners = partnerCatalog.toList(),
+                            shopLoading = shopLoading,
+                            shopMessage = shopMessage,
+                            buyingShopItemId = buyingShopItemId,
+                            purchasedPromocode = purchasedPromocode,
                             activeWorkoutTitle = activeWorkoutTitle,
                             activeWorkoutSeconds = activeWorkoutSeconds,
                             activeWorkoutPaused = activeWorkoutPaused,
@@ -1407,24 +1593,66 @@ fun AuthApp() {
                                     notice = "Добавление партнёров доступно только пользователям с ролью ADMIN."
                                 }
                             },
-                            onOpenShop = { loadPartners() },
+                            onOpenShop = {
+                                shopMessage = null
+                                loadPartners()
+                                loadShopCatalog()
+                            },
                             onConsumeStartOnShop = { mainReturnToShop = false },
-                            onSaveShopProduct = { product ->
-                                val index = shopProducts.indexOfFirst { it.id == product.id }
-                                if (index >= 0) shopProducts[index] = product else shopProducts.add(0, product)
-                                persistShopProducts()
-                                notice = "Товар сохранён на этом устройстве. Серверный API магазина пока не подключён."
+                            onCreateShopProduct = { request ->
+                                val jwt = TokenStore.getAccessToken(context)
+                                val refresh = TokenStore.getRefreshToken(context)
+                                if (jwt.isNullOrBlank() || !jwtHasAdminRole(jwt)) {
+                                    shopMessage = "Для создания товаров требуется роль ADMIN."
+                                } else {
+                                    runShopMutation(
+                                        { ShopApi.createItem(serverBaseUrl, request, TokenStore.getAccessToken(context) ?: jwt, TokenStore.getRefreshToken(context) ?: refresh) },
+                                        "Товар создан.", loadShopCatalog
+                                    )
+                                }
+                            },
+                            onUpdateShopProduct = { itemId, request ->
+                                val jwt = TokenStore.getAccessToken(context)
+                                val refresh = TokenStore.getRefreshToken(context)
+                                if (jwt.isNullOrBlank() || !jwtHasAdminRole(jwt)) {
+                                    shopMessage = "Для изменения товаров требуется роль ADMIN."
+                                } else {
+                                    runShopMutation(
+                                        { ShopApi.updateItem(serverBaseUrl, itemId, request, TokenStore.getAccessToken(context) ?: jwt, TokenStore.getRefreshToken(context) ?: refresh) },
+                                        "Товар обновлён.", loadShopCatalog
+                                    )
+                                }
                             },
                             onDeleteShopProduct = { product ->
-                                shopProducts.removeAll { it.id == product.id }
-                                persistShopProducts()
-                            },
-                            onToggleShopProductVisibility = { product ->
-                                val index = shopProducts.indexOfFirst { it.id == product.id }
-                                if (index >= 0) {
-                                    shopProducts[index] = product.copy(published = !product.published)
-                                    persistShopProducts()
+                                val jwt = TokenStore.getAccessToken(context)
+                                val refresh = TokenStore.getRefreshToken(context)
+                                if (jwt.isNullOrBlank() || !jwtHasAdminRole(jwt)) {
+                                    shopMessage = "Для удаления товаров требуется роль ADMIN."
+                                } else {
+                                    runShopMutation(
+                                        { ShopApi.deleteItem(serverBaseUrl, product.id, TokenStore.getAccessToken(context) ?: jwt, TokenStore.getRefreshToken(context) ?: refresh) },
+                                        "Товар удалён.", loadShopCatalog
+                                    )
                                 }
+                            },
+                            onBuyShopProduct = buyShopProduct,
+                            onDismissShopPurchase = { purchasedPromocode = null },
+                            onManageShopCategories = {
+                                if (jwtHasAdminRole(TokenStore.getAccessToken(context))) {
+                                    mainReturnToShop = true
+                                    shopMessage = null
+                                    destination = AuthDestination.ADMIN_SHOP_CATEGORIES
+                                    loadShopCatalog()
+                                } else shopMessage = "Управление категориями доступно только пользователям с ролью ADMIN."
+                            },
+                            onManageShopPromocodes = {
+                                if (jwtHasAdminRole(TokenStore.getAccessToken(context))) {
+                                    mainReturnToShop = true
+                                    shopMessage = null
+                                    destination = AuthDestination.ADMIN_SHOP_PROMOCODES
+                                    loadShopCatalog()
+                                    loadShopPromocodes()
+                                } else shopMessage = "Управление промокодами доступно только пользователям с ролью ADMIN."
                             },
                             onRequestEmailCode = { newEmail, completed ->
                                 val jwt = TokenStore.getAccessToken(context)
@@ -1918,6 +2146,88 @@ fun AuthApp() {
                             }
                         )
 
+                        AuthDestination.ADMIN_SHOP_CATEGORIES -> AdminShopCategoriesScreen(
+                            categories = shopCategories.toList(),
+                            isLoading = shopLoading || shopSaving,
+                            message = shopMessage,
+                            onBack = { mainReturnToShop = true; destination = AuthDestination.MAIN_APP },
+                            onRefresh = loadShopCatalog,
+                            onSave = { categoryId, request ->
+                                val jwt = TokenStore.getAccessToken(context)
+                                val refresh = TokenStore.getRefreshToken(context)
+                                if (jwt.isNullOrBlank() || !jwtHasAdminRole(jwt)) {
+                                    shopMessage = "Для управления категориями требуется роль ADMIN."
+                                } else if (categoryId == null) {
+                                    runShopMutation(
+                                        { ShopApi.createCategory(serverBaseUrl, request, TokenStore.getAccessToken(context) ?: jwt, TokenStore.getRefreshToken(context) ?: refresh) },
+                                        "Категория создана.", loadShopCatalog
+                                    )
+                                } else {
+                                    runShopMutation(
+                                        { ShopApi.updateCategory(serverBaseUrl, categoryId, request, TokenStore.getAccessToken(context) ?: jwt, TokenStore.getRefreshToken(context) ?: refresh) },
+                                        "Категория обновлена.", loadShopCatalog
+                                    )
+                                }
+                            },
+                            onDelete = { category ->
+                                val jwt = TokenStore.getAccessToken(context)
+                                val refresh = TokenStore.getRefreshToken(context)
+                                if (jwt.isNullOrBlank() || !jwtHasAdminRole(jwt)) {
+                                    shopMessage = "Для удаления категорий требуется роль ADMIN."
+                                } else {
+                                    runShopMutation(
+                                        { ShopApi.deleteCategory(serverBaseUrl, category.id, TokenStore.getAccessToken(context) ?: jwt, TokenStore.getRefreshToken(context) ?: refresh) },
+                                        "Категория удалена.", loadShopCatalog
+                                    )
+                                }
+                            }
+                        )
+
+                        AuthDestination.ADMIN_SHOP_PROMOCODES -> AdminShopPromocodesScreen(
+                            promocodes = shopPromocodes.toList(),
+                            shopItems = shopProducts.toList(),
+                            isLoading = shopPromocodesLoading || shopSaving,
+                            message = shopMessage,
+                            onBack = { mainReturnToShop = true; destination = AuthDestination.MAIN_APP },
+                            onRefresh = loadShopPromocodes,
+                            onCreate = { request ->
+                                val jwt = TokenStore.getAccessToken(context)
+                                val refresh = TokenStore.getRefreshToken(context)
+                                if (jwt.isNullOrBlank() || !jwtHasAdminRole(jwt)) {
+                                    shopMessage = "Для создания промокодов требуется роль ADMIN."
+                                } else {
+                                    runShopMutation(
+                                        { ShopApi.createPromocode(serverBaseUrl, request, TokenStore.getAccessToken(context) ?: jwt, TokenStore.getRefreshToken(context) ?: refresh) },
+                                        "Промокод создан.", loadShopPromocodes
+                                    )
+                                }
+                            },
+                            onRevoke = { promo ->
+                                val jwt = TokenStore.getAccessToken(context)
+                                val refresh = TokenStore.getRefreshToken(context)
+                                if (jwt.isNullOrBlank() || !jwtHasAdminRole(jwt)) {
+                                    shopMessage = "Для отзыва промокодов требуется роль ADMIN."
+                                } else {
+                                    runShopMutation(
+                                        { ShopApi.revokePromocode(serverBaseUrl, promo.id, TokenStore.getAccessToken(context) ?: jwt, TokenStore.getRefreshToken(context) ?: refresh) },
+                                        "Промокод отозван.", loadShopPromocodes
+                                    )
+                                }
+                            },
+                            onRestore = { promo ->
+                                val jwt = TokenStore.getAccessToken(context)
+                                val refresh = TokenStore.getRefreshToken(context)
+                                if (jwt.isNullOrBlank() || !jwtHasAdminRole(jwt)) {
+                                    shopMessage = "Для восстановления промокодов требуется роль ADMIN."
+                                } else {
+                                    runShopMutation(
+                                        { ShopApi.restorePromocode(serverBaseUrl, promo.id, TokenStore.getAccessToken(context) ?: jwt, TokenStore.getRefreshToken(context) ?: refresh) },
+                                        "Промокод восстановлен.", loadShopPromocodes
+                                    )
+                                }
+                            }
+                        )
+
                         AuthDestination.PARTNERS -> PartnersListScreen(
                             partners = partnerCatalog.toList(),
                             isLoading = partnerLoading,
@@ -2347,7 +2657,8 @@ private fun accountScopedKey(prefix: String, accountKey: String): String =
     "${prefix}_${accountPreferenceSuffix(accountKey.ifBlank { "guest" })}"
 
 private fun favoritesPreferenceKey(accountKey: String) = accountScopedKey("favorite_exercise_ids", accountKey)
-private fun shopProductsPreferenceKey(@Suppress("UNUSED_PARAMETER") accountKey: String) = "local_shop_products_catalog_v1"
+private fun shopPurchaseIdempotencyPreferenceKey(accountKey: String, itemId: String): String =
+    "shop_purchase_idempotency_${accountPreferenceSuffix(accountKey.ifBlank { "guest" })}_${itemId.replace(Regex("[^A-Za-z0-9_-]"), "_")}"
 private fun coinHistoryPreferenceKey(accountKey: String) = accountScopedKey("coin_balance_history", accountKey)
 private fun workoutStreakPreferenceKey(accountKey: String) = accountScopedKey("workout_streak_days", accountKey)
 private fun lastWorkoutDatePreferenceKey(accountKey: String) = accountScopedKey("last_workout_date", accountKey)
@@ -2358,40 +2669,6 @@ private fun readFavoriteExerciseIds(preferences: android.content.SharedPreferenc
     val array = JSONArray(preferences.getString(favoritesPreferenceKey(accountKey), "[]") ?: "[]")
     buildSet { for (index in 0 until array.length()) array.optString(index).takeIf { it.isNotBlank() }?.let(::add) }
 } catch (_: Exception) { emptySet() }
-
-private fun encodeLocalShopProducts(products: List<ShopProduct>): String = JSONArray().apply {
-    products.forEach { product ->
-        put(JSONObject()
-            .put("id", product.id)
-            .put("title", product.title)
-            .put("price", product.price)
-            .put("category", product.category)
-            .put("stock", product.stock)
-            .put("promoCode", product.promoCode)
-            .put("partnerId", product.partnerId)
-            .put("published", product.published))
-    }
-}.toString()
-
-private fun readLocalShopProducts(preferences: android.content.SharedPreferences, accountKey: String): List<ShopProduct> = try {
-    val array = JSONArray(preferences.getString(shopProductsPreferenceKey(accountKey), "[]") ?: "[]")
-    buildList {
-        for (index in 0 until array.length()) {
-            val item = array.optJSONObject(index) ?: continue
-            val id = item.optString("id")
-            val title = item.optString("title")
-            val partnerId = item.optInt("partnerId", 0)
-            if (id.isNotBlank() && title.isNotBlank() && partnerId > 0) {
-                add(ShopProduct(
-                    id = id, title = title, price = item.optInt("price", 0),
-                    category = item.optString("category", "Спорт"), stock = item.optInt("stock", 0),
-                    promoCode = item.optString("promoCode"), partnerId = partnerId,
-                    published = item.optBoolean("published", false)
-                ))
-            }
-        }
-    }
-} catch (_: Exception) { emptyList() }
 
 private fun todayKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
