@@ -1505,6 +1505,20 @@ namespace sport_app_server
 
                 return Results.Ok();
             });
+            app.MapDelete("/api/shop/categories/{categoryId:int}", async (int categoryId, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+
+                Category? category = db.Categories.Where(c => c.Id == categoryId).FirstOrDefault();
+                if (category == null)
+                    return Results.NotFound();
+
+                db.Categories.Remove(category);
+
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            });
             app.Run();
         }
         
