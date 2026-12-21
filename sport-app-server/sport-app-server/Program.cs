@@ -38,6 +38,8 @@ namespace sport_app_server
     public record CategoryAnswer(int Id, string Name, string Icon);
     public record ItemRequest(int? PartnerId, int? CategoryId, string Name, int? Price, bool? IsConsumable);
     public record ItemAnswer(Guid Id, int PartnerId, int CategoryId, string Name, int Price, bool IsConsumable);
+    public record PromocodeRequest(Guid ItemId, string Code, string status);
+    public record PromocodeAnswer(Guid Id, Guid ItemId, string Code, string status);
     public class Program
     {
         
@@ -1562,8 +1564,6 @@ namespace sport_app_server
                 else if (request.Name.Length > 50)
                     errors["Name"] = new[] { "Имя должно быть не длиннее 50 символов" };
 
-                
-
                 if (request.Price.HasValue)
                 {
                     if (request.Price < 0)
@@ -1645,6 +1645,20 @@ namespace sport_app_server
                 item.Price = request.Price.Value;
                 item.IsConsumable = request.IsConsumable == null ? true : request.IsConsumable.Value;
 
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            });
+            app.MapDelete("/api/shop/items/{itemId:Guid}", async (Guid itemId, sportappContext db) =>
+            {
+
+                var item = await db.Items
+                    .Where(i => i.Id == itemId)
+                    .FirstOrDefaultAsync();
+
+                if (item == null)
+                    return Results.NotFound();
+                db.Items.Remove(item);
                 await db.SaveChangesAsync();
 
                 return Results.Ok();
