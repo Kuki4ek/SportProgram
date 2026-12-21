@@ -36,7 +36,7 @@ namespace sport_app_server
     public record TaskTagsAnswer(List<int> TagIds);
     public record CategoryRequest(string Name, string Icon);
     public record CategoryAnswer(int Id, string Name, string Icon);
-    public record ItemRequest(int PartnerId, int CategoryId, string Name, int Price, bool IsConsumable);
+    public record ItemRequest(int? PartnerId, int? CategoryId, string Name, int? Price, bool? IsConsumable);
     public record ItemAnswer(Guid Id, int PartnerId, int CategoryId, string Name, int Price, bool IsConsumable);
     public class Program
     {
@@ -1509,7 +1509,6 @@ namespace sport_app_server
             });
             app.MapDelete("/api/shop/categories/{categoryId:int}", async (int categoryId, sportappContext db) =>
             {
-                var errors = new Dictionary<string, string[]>();
 
                 Category? category = db.Categories.Where(c => c.Id == categoryId).FirstOrDefault();
                 if (category == null)
@@ -1534,6 +1533,61 @@ namespace sport_app_server
                 if (item == null)
                     return Results.NotFound();
                 return Results.Ok(item);
+            });
+            app.MapPost("/api/shop/items", async (ItemRequest request, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+                if (request.PartnerId.HasValue)
+                {
+                    if (!await db.Partners.AnyAsync(p => p.Id == request.PartnerId.Value))
+                        errors["PartnerId"] = new[] { "Партнёра с таким Id не существует" };
+                }
+                else
+                {
+                    errors["PartnerId"] = new[] { "Id партнёра обязателен" };
+                }
+
+                if (request.CategoryId.HasValue)
+                {
+                    if (!await db.Categories.AnyAsync(c => c.Id == request.CategoryId.Value))
+                        errors["CategoryId"] = new[] { "Категории с таким Id не существует" };
+                }
+                else
+                {
+                    errors["CategoryId"] = new[] { "Id категории обязателен" };
+                }
+
+                if (string.IsNullOrEmpty(request.Name))
+                    errors["Name"] = new[] { "Имя обязательно" };
+                else if (request.Name.Length > 50)
+                    errors["Name"] = new[] { "Имя должно быть не длиннее 50 символов" };
+
+                
+
+                if (request.Price.HasValue)
+                {
+                    if (request.Price < 0)
+                        errors["Price"] = new[] { "Цена должна быть не менее 0" };
+                }
+                else
+                {
+                    errors["Price"] = new[] { "Стоимость обязателена" };
+                }
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                Item newItem = new Item();
+                newItem.PartnerId = request.PartnerId.Value;
+                newItem.CategoryId = request.CategoryId.Value;
+                newItem.Name = request.Name;
+                newItem.Price = request.Price.Value;
+                newItem.IsConsumable = request.IsConsumable == null ? true : request.IsConsumable.Value;
+
+                await db.Items.AddAsync(newItem);
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
             });
             app.Run();
         }
