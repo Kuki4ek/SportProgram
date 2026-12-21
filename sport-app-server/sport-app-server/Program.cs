@@ -1522,7 +1522,7 @@ namespace sport_app_server
             });
             app.MapGet("/api/shop/items", async (sportappContext db) =>
             {
-                return await db.Items.ToListAsync();
+                return await db.Items.Select(i => new ItemAnswer(i.Id, i.PartnerId, i.CategoryId, i.Name, i.Price, i.IsConsumable)).ToListAsync();
             });
             app.MapGet("/api/shop/items/{itemId:Guid}", async (Guid itemId, sportappContext db) =>
             {
