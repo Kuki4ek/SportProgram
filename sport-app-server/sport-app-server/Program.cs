@@ -1446,6 +1446,13 @@ namespace sport_app_server
             {
                 return db.Categories.ToListAsync();
             });
+            app.MapGet("/api/shop/categories/{categoryId:int}", async (int categoryId, sportappContext db) =>
+            {
+                var category = await db.Categories.Where(c => c.Id == categoryId).Select(c => new CategoryAnswer(c.Name, c.Icon)).FirstOrDefaultAsync();
+                if (category == null)
+                    return Results.NotFound();
+                return Results.Ok(category);
+            });
             app.Run();
         }
         
