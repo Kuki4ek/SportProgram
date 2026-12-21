@@ -34,6 +34,8 @@ namespace sport_app_server
     public record ExerciseInTaskRequest(int ExerciseId, int Repeats);
     public record TagsInTasksRequest(List<int> TagIds);
     public record TaskTagsAnswer(List<int> TagIds);
+    public record CategoryRequest(string Name, string Image);
+    public record CategoryAnswer(string Name, string Image);
     public class Program
     {
         
@@ -1440,6 +1442,10 @@ namespace sport_app_server
 
                 return Results.Ok(new TaskTagsAnswer(tagIds));
             }).RequireAuthorization();
+            app.MapGet("/api/shop/categories", async (sportappContext db) => //-----------------------------------------------------------
+            {
+                return db.Categories.ToListAsync();
+            });
             app.Run();
         }
         
