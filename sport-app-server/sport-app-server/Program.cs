@@ -1451,14 +1451,14 @@ namespace sport_app_server
             app.MapGet("/api/shop/categories", async (sportappContext db) => //-----------------------------------------------------------
             {
                 return await db.Categories.Select(c => new CategoryAnswer(c.Id, c.Name, c.Icon)).ToListAsync();
-            });
+            }).RequireAuthorization();
             app.MapGet("/api/shop/categories/{categoryId:int}", async (int categoryId, sportappContext db) =>
             {
                 var category = await db.Categories.Where(c => c.Id == categoryId).Select(c => new CategoryAnswer(c.Id, c.Name, c.Icon)).FirstOrDefaultAsync();
                 if (category == null)
                     return Results.NotFound();
                 return Results.Ok(category);
-            });
+            }).RequireAuthorization();
             app.MapPost("/api/shop/categories", async (CategoryRequest request, sportappContext db) =>
             {
                 var errors = new Dictionary<string, string[]>();
@@ -1482,7 +1482,7 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
 
                 return Results.Ok();
-            });
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
             app.MapPut("/api/shop/categories/{categoryId:int}", async (int categoryId, CategoryRequest request, sportappContext db) =>
             {
                 var errors = new Dictionary<string, string[]>();
@@ -1510,7 +1510,7 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
 
                 return Results.Ok();
-            });
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
             app.MapDelete("/api/shop/categories/{categoryId:int}", async (int categoryId, sportappContext db) =>
             {
 
@@ -1523,11 +1523,11 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
 
                 return Results.Ok();
-            });
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
             app.MapGet("/api/shop/items", async (sportappContext db) =>
             {
                 return await db.Items.Select(i => new ItemAnswer(i.Id, i.PartnerId, i.CategoryId, i.Name, i.Price, i.IsConsumable)).ToListAsync();
-            });
+            }).RequireAuthorization();
             app.MapGet("/api/shop/items/{itemId:Guid}", async (Guid itemId, sportappContext db) =>
             {
                 var item = await db.Items
@@ -1537,7 +1537,7 @@ namespace sport_app_server
                 if (item == null)
                     return Results.NotFound();
                 return Results.Ok(item);
-            });
+            }).RequireAuthorization();
             app.MapPost("/api/shop/items", async (ItemRequest request, sportappContext db) =>
             {
                 var errors = new Dictionary<string, string[]>();
@@ -1593,7 +1593,7 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
 
                 return Results.Ok();
-            });
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
             app.MapPut("/api/shop/items/{itemId:Guid}", async (Guid itemId, ItemRequest request, sportappContext db) =>
             {
                 var errors = new Dictionary<string, string[]>();
@@ -1650,7 +1650,7 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
 
                 return Results.Ok();
-            });
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
             app.MapDelete("/api/shop/items/{itemId:Guid}", async (Guid itemId, sportappContext db) =>
             {
 
@@ -1664,7 +1664,7 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
 
                 return Results.Ok();
-            });
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
             app.MapPost("/api/shop/promocodes", async(PromocodeRequest request, sportappContext db) =>
             {
                 var errors = new Dictionary<string, string[]>();
@@ -1696,18 +1696,18 @@ namespace sport_app_server
                 db.Promocodes.Add(newPromocode);
                 await db.SaveChangesAsync();
                 return Results.Ok();
-            });
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
             app.MapGet("/api/shop/promocodes", async (sportappContext db) =>
             {
                 return await db.Promocodes.Select(p => new { p.Id, p.ItemId, p.Code, p.Status, p.ClaimedByUserId, p.ClaimedAt}).ToListAsync();
-            });
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
             app.MapGet("/api/shop/promocodes/{promocodeId:guid}", async (Guid promocodeId, sportappContext db) =>
             {
                 var promocode = db.Promocodes.Where(p => p.Id == promocodeId).Select(p => new PromocodeAnswer(p.Id, p.ItemId, p.Code, p.Status, p.ClaimedByUserId, p.ClaimedAt )).FirstOrDefault();
                 if (promocode == null)
                     return Results.NotFound();
                 return Results.Ok(promocode);
-            });
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
             app.MapPost("/api/shop/promocodes/{promocodeId:guid}/revoke", async (Guid promocodeId, sportappContext db) =>
             {
                 var promocode = db.Promocodes.Where(p => p.Id == promocodeId).FirstOrDefault();
@@ -1718,7 +1718,7 @@ namespace sport_app_server
                 promocode.Status = "EXPIRED";
                 await db.SaveChangesAsync();
                 return Results.Ok();
-            });
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
             app.MapPost("/api/shop/promocodes/{promocodeId:guid}/restore", async (Guid promocodeId, sportappContext db) =>
             {
                 var promocode = db.Promocodes.Where(p => p.Id == promocodeId).FirstOrDefault();
@@ -1729,7 +1729,7 @@ namespace sport_app_server
                 promocode.Status = "AVAILABLE";
                 await db.SaveChangesAsync();
                 return Results.Ok();
-            });
+            }).RequireAuthorization(p => p.RequireRole("ADMIN"));
             app.MapPost("/api/shop/items/{itemId:Guid}/buy", async (Guid itemId, BuyRequest request, ClaimsPrincipal user, sportappContext db) =>
             {
                 var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
@@ -1790,6 +1790,40 @@ namespace sport_app_server
                 }
                 await db.SaveChangesAsync();
                 return Results.Ok(new BuyAnswer(promocode.Code));
+            }).RequireAuthorization();
+            app.MapPost("/api/tasks/{taskId:Guid}/start", async (Guid taskId, ClaimsPrincipal user, sportappContext db) =>
+            {
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+                if (currentUser == null)
+                    return Results.InternalServerError();
+                var task = await db.Tasks.Where(t => t.Id == taskId).Include(t => t.ExerciseInTasks).FirstOrDefaultAsync();
+                if (task == null)
+                    return Results.NotFound();
+
+                UserTask userTask = new UserTask();
+                userTask.Id = Guid.NewGuid();
+                userTask.TaskId = task.Id;
+                userTask.UserId = currentUser.Id;
+                userTask.Status = "IN_PROGRESS";
+                userTask.CreatedAt = DateTime.UtcNow;
+                userTask.RewardSum = 0;
+                db.UserTasks.Add(userTask);
+
+                foreach (var exercise in task.ExerciseInTasks)
+                {
+                    ExerciseJournal exerciseJournal = new ExerciseJournal();
+                    exerciseJournal.UserTaskId = userTask.Id;
+                    exerciseJournal.ExerciseId = exercise.ExerciseId;
+                    exerciseJournal.Status = "PENDING";
+                    exerciseJournal.Calories = 0;
+                    db.ExerciseJournals.Add(exerciseJournal);
+                }
+                await db.SaveChangesAsync();
+                return Results.Ok();
             }).RequireAuthorization();
             app.Run();
         }
