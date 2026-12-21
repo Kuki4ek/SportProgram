@@ -38,8 +38,8 @@ namespace sport_app_server
     public record CategoryAnswer(int Id, string Name, string Icon);
     public record ItemRequest(int? PartnerId, int? CategoryId, string Name, int? Price, bool? IsConsumable);
     public record ItemAnswer(Guid Id, int PartnerId, int CategoryId, string Name, int Price, bool IsConsumable);
-    public record PromocodeRequest(Guid ItemId, string Code, string status);
-    public record PromocodeAnswer(Guid Id, Guid ItemId, string Code, string status);
+    public record PromocodeRequest(Guid? ItemId, string Code, string Status);
+    public record PromocodeAnswer(Guid Id, Guid ItemId, string Code, string Status);
     public class Program
     {
         
@@ -1665,7 +1665,35 @@ namespace sport_app_server
             });
             app.MapPost("/api/shop/promocodes", async(PromocodeRequest request, sportappContext db) =>
             {
+                var errors = new Dictionary<string, string[]>();
+                if (!request.ItemId.HasValue)
+                    errors["ItemId"] = new[] { "Id предмета обязателен" };
+                else if (!await db.Items.AnyAsync(i => i.Id == request.ItemId.Value))
+                    errors["ItemId"] = new[] { "Предмет не найден" };
 
+                if (string.IsNullOrEmpty(request.Code))
+                    errors["Code"] = new[] { "Промокод обязателен" };
+                else if (request.Code.Length > 255)
+                    errors["Code"] = new[] { "Длина промокода не должна превышать 255 символов" };
+                else if (await db.Promocodes.AnyAsync(p => p.Code == request.Code))
+                    errors["Code"] = new[] { "Промокод должен быть уникальным" };
+
+                if (!string.IsNullOrEmpty(request.Status) && !new[] { "AVAILABLE", "EXPIRED" }.Contains(request.Status))
+                    errors["Status"] = new[] { "Недопустимый статус промокода" };
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+                if (!request.ItemId.HasValue)
+                    return Results.InternalServerError();
+
+                Promocode newPromocode = new Promocode();
+                newPromocode.ItemId = request.ItemId.Value;
+                newPromocode.Code = request.Code;
+                newPromocode.Status = string.IsNullOrEmpty(request.Status) ? "AVAILABLE" : request.Status;
+
+                db.Promocodes.Add(newPromocode);
+                await db.SaveChangesAsync();
+                return Results.Ok();
             });
             //app.MapPost("/api/shop/items/{itemId:Guid}/buy", async (Guid itemId, ClaimsPrincipal user, sportappContext db) =>
             //{
