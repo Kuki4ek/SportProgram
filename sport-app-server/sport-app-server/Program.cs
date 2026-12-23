@@ -1791,7 +1791,7 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
                 return Results.Ok(new BuyAnswer(promocode.Code));
             }).RequireAuthorization();
-            app.MapPost("/api/tasks/{taskId:Guid}/start", async (Guid taskId, ClaimsPrincipal user, sportappContext db) =>
+            app.MapPost("/api/tasks/{taskId:Guid}/start", async (Guid taskId, ClaimsPrincipal user, sportappContext db) => //-----------------------------
             {
                 var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
                 Guid userGuid;
@@ -1803,7 +1803,9 @@ namespace sport_app_server
                 var task = await db.Tasks.Where(t => t.Id == taskId).Include(t => t.ExerciseInTasks).FirstOrDefaultAsync();
                 if (task == null)
                     return Results.NotFound();
-                // добавить проверку на уникальность юзерТаск
+                var userTaskExist = await db.UserTasks.AnyAsync(ut => (ut.TaskId == taskId && ut.UserId == currentUser.Id && ut.Status == "IN_PROGRESS"));
+                if (userTaskExist)
+                    return Results.Conflict(new { error = "Тренировка уже начата" });
                 UserTask userTask = new UserTask();
                 userTask.Id = Guid.NewGuid();
                 userTask.TaskId = task.Id;
