@@ -47,6 +47,7 @@ namespace sport_app_server
     public record ExerciseProgressAnswer(int ExerciseId, string ExersiceStatus, float Calories);
     public record ProgressAnswer(List<ExerciseProgressAnswer> ExerciseList, int RewardSum);
     public record FinishRequest(string IdempotencyKey);
+    public record TaskProgressAnswer(Guid TaskId, List<ExerciseProgressAnswer> ExerciseList, string TaskStatus, int RewardSum);
     public class Program
     {
         
@@ -1985,6 +1986,26 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
 
                 return Results.Ok();
+            }).RequireAuthorization();
+            app.MapGet("/api/users/me/tasks", async (ClaimsPrincipal user, sportappContext db) =>
+            {
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+                if (currentUser == null)
+                    return Results.InternalServerError();
+                List<UserTask> userTasks = await db.UserTasks.Include(ut => ut.Task).Include(ut => ut.ExerciseJournals).Where(ut => ut.UserId == currentUser.Id).ToListAsync();
+                List<TaskProgressAnswer> taskProgressAnswers = new List<TaskProgressAnswer>();
+                foreach(var userTask in userTasks)
+                {
+                    List<ExerciseProgressAnswer> listProgress = new List<ExerciseProgressAnswer>();
+                    listProgress = userTask.ExerciseJournals.Select(ej => new ExerciseProgressAnswer(ej.ExerciseId, ej.Status, ej.Calories)).ToList();
+                    taskProgressAnswers.Add(new TaskProgressAnswer(userTask.TaskId, listProgress, userTask.Status, userTask.RewardSum));
+                }
+
+                return Results.Ok(taskProgressAnswers);
             }).RequireAuthorization();
             app.Run();
         }
