@@ -41,7 +41,13 @@ namespace sport_app_server
     public record PromocodeRequest(Guid? ItemId, string Code, string Status);
     public record PromocodeAnswer(Guid Id, Guid ItemId, string Code, string Status, Guid? ClaimedByUserId, DateTime? ClaimedAt);
     public record BuyRequest(string IdempotencyKey);
-    public record BuyAnswer(string Promocode);
+    public record BuyAnswer(string Name, string Promocode, DateTime? ClaimedAt);
+    public record ExerciseProgress(int ExerciseId, string ExersiceStatus);
+    public record ProgressRecord(List<ExerciseProgress> ExerciseList);
+    public record ExerciseProgressAnswer(int ExerciseId, string ExersiceStatus, float Calories);
+    public record ProgressAnswer(List<ExerciseProgressAnswer> ExerciseList, int RewardSum);
+    public record FinishRequest(string IdempotencyKey);
+    public record TaskProgressAnswer(Guid TaskId, List<ExerciseProgressAnswer> ExerciseList, string TaskStatus, int RewardSum);
     public class Program
     {
         
@@ -1714,7 +1720,7 @@ namespace sport_app_server
                 if (promocode == null)
                     return Results.NotFound();
                 if (promocode.Status == "CLAIMED")
-                    return Results.Conflict(new[] { "Промокод уже выдан пользователю, изменение невозможно" });
+                    return Results.Conflict(new { error = "Промокод уже выдан пользователю, изменение невозможно" });
                 promocode.Status = "EXPIRED";
                 await db.SaveChangesAsync();
                 return Results.Ok();
@@ -1725,7 +1731,7 @@ namespace sport_app_server
                 if (promocode == null)
                     return Results.NotFound();
                 if (promocode.Status == "CLAIMED")
-                    return Results.Conflict(new[] { "Промокод уже выдан пользователю, изменение невозможно" });
+                    return Results.Conflict(new { error = "Промокод уже выдан пользователю, изменение невозможно" });
                 promocode.Status = "AVAILABLE";
                 await db.SaveChangesAsync();
                 return Results.Ok();
@@ -1743,7 +1749,7 @@ namespace sport_app_server
                 if (item == null)
                     return Results.NotFound();
                 if (!item.IsConsumable && await db.Promocodes.AnyAsync(p => (p.ItemId == itemId && p.ClaimedByUserId == currentUser.Id)))
-                    return Results.Conflict(new[] { "Этот товар можно купить только один раз" });
+                    return Results.Conflict(new { error = "Этот товар можно купить только один раз" });
                 var promocode = db.Promocodes.Where(p => (p.ItemId == itemId && p.Status == "AVAILABLE")).FirstOrDefault();
                 if (promocode == null)
                     return Results.Conflict(new { error = "Этот товар временно недоступен: позиции закончились" });
@@ -1766,7 +1772,7 @@ namespace sport_app_server
                         .OrderByDescending(p => p.ClaimedAt)
                         .FirstOrDefaultAsync();
                     if (oldPromocode != null)
-                        return Results.Ok(new BuyAnswer(oldPromocode.Code));
+                        return Results.Ok(new BuyAnswer(oldItem.Name, oldPromocode.Code, oldPromocode.ClaimedAt));
                     else
                         return Results.InternalServerError();
                 }
@@ -1789,9 +1795,9 @@ namespace sport_app_server
                     db.Transactions.Add(transaction);
                 }
                 await db.SaveChangesAsync();
-                return Results.Ok(new BuyAnswer(promocode.Code));
+                return Results.Ok(new BuyAnswer(item.Name, promocode.Code, promocode.ClaimedAt));
             }).RequireAuthorization();
-            app.MapPost("/api/tasks/{taskId:Guid}/start", async (Guid taskId, ClaimsPrincipal user, sportappContext db) =>
+            app.MapPost("/api/tasks/{taskId:Guid}/start", async (Guid taskId, ClaimsPrincipal user, sportappContext db) => //-----------------------------
             {
                 var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
                 Guid userGuid;
@@ -1803,7 +1809,9 @@ namespace sport_app_server
                 var task = await db.Tasks.Where(t => t.Id == taskId).Include(t => t.ExerciseInTasks).FirstOrDefaultAsync();
                 if (task == null)
                     return Results.NotFound();
-                // добавить проверку на уникальность юзерТаск
+                var userTaskExist = await db.UserTasks.AnyAsync(ut => (ut.TaskId == taskId && ut.UserId == currentUser.Id && ut.Status == "IN_PROGRESS"));
+                if (userTaskExist)
+                    return Results.Conflict(new { error = "Тренировка уже начата" });
                 UserTask userTask = new UserTask();
                 userTask.Id = Guid.NewGuid();
                 userTask.TaskId = task.Id;
@@ -1825,30 +1833,195 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
                 return Results.Ok();
             }).RequireAuthorization();
-            //app.MapPost("/api/tasks/{taskId:Guid}/cancel", async (Guid taskId, ClaimsPrincipal user, sportappContext db) =>
-            //{
-            //    var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-            //    Guid userGuid;
-            //    if (userId == null || !Guid.TryParse(userId, out userGuid))
-            //        return Results.InternalServerError();
-            //    User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
-            //    if (currentUser == null)
-            //        return Results.InternalServerError();
-            //    var task = await db.Tasks.Where(t => t.Id == taskId).FirstOrDefaultAsync();
-            //    if (task == null)
-            //        return Results.NotFound();
-            //    UserTask? userTask = db.UserTasks.Where(ut => ut.UserId == currentUser.Id && ut.TaskId == task.Id && ut.Status == "IN_PROGRESS").Include().FirstOrDefault();
-            //    if (userTask == null)
-            //        return Results.NotFound();
+            app.MapPost("/api/tasks/{taskId:Guid}/cancel", async (Guid taskId, ClaimsPrincipal user, sportappContext db) =>
+            {
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+                if (currentUser == null)
+                    return Results.InternalServerError();
+                var task = await db.Tasks.Where(t => t.Id == taskId).FirstOrDefaultAsync();
+                if (task == null)
+                    return Results.NotFound();
+                UserTask? userTask = db.UserTasks.Where(ut => ut.UserId == currentUser.Id && ut.TaskId == task.Id && ut.Status == "IN_PROGRESS").Include(ut => ut.ExerciseJournals).FirstOrDefault();
+                if (userTask == null)
+                    return Results.Conflict(new { error = "Тренировка не начата" });
 
-            //    userTask.Status = "CANCELLED";
-            //    userTask.EndedAt = DateTime.UtcNow;
+                userTask.Status = "CANCELLED";
+                userTask.EndedAt = DateTime.UtcNow;
 
-            //    foreach (var exercise in task.ExerciseInTasks)
+                foreach (var exerciseJournal in userTask.ExerciseJournals)
+                {
+                    exerciseJournal.Status = "SKIPPED";
+                }    
+                await db.SaveChangesAsync();
+                return Results.Ok();
+            }).RequireAuthorization();
+            app.MapPatch("/api/tasks/{taskId:Guid}/progress", async (Guid taskId, [FromBody] ProgressRecord request, ClaimsPrincipal user, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+                if (currentUser == null)
+                    return Results.InternalServerError();
+                var task = await db.Tasks.Where(t => t.Id == taskId).FirstOrDefaultAsync();
+                if (task == null)
+                    return Results.NotFound();
+                UserTask? userTask = db.UserTasks.Where(ut => ut.UserId == currentUser.Id && ut.TaskId == task.Id && ut.Status == "IN_PROGRESS").Include(ut => ut.ExerciseJournals).FirstOrDefault();
+                if (userTask == null)
+                    return Results.Conflict(new { error = "Тренировка не начата" });
+                if (request.ExerciseList == null || request.ExerciseList.Count == 0)
+                {
+                    return Results.ValidationProblem(new Dictionary<string, string[]>
+                    {
+                        ["ExerciseList"] = new[] { "Список упражнений не может быть пустым" }
+                    });
+                }
+                string[] avaibleValues = new[] { "PENDING", "COMPLETED", "SKIPPED" };
+                List<int> exercises = await db.Exercises.Select(e => e.Id).ToListAsync();
+                foreach (var exerciseStatus in request.ExerciseList)
+                {
+                    if (!exercises.Contains(exerciseStatus.ExerciseId))
+                        return Results.NotFound($"Упражнения с номером {exerciseStatus.ExerciseId} не существует");
+                    if (!avaibleValues.Contains(exerciseStatus.ExersiceStatus))
+                        errors["ExersiceStatus"] = new[] { $"Недопустимый статус {exerciseStatus.ExersiceStatus}" };
+                    if (!userTask.ExerciseJournals.Select(ej => ej.ExerciseId).Any(ejId => ejId == exerciseStatus.ExerciseId))
+                        errors["ExersiceStatus"] = new[] { $"Упражнения с номером {exerciseStatus.ExerciseId} не существует в задании" };
+                }
 
-            //    await db.SaveChangesAsync();
-            //    return Results.Ok();
-            //}).RequireAuthorization();
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                var exerciseJournals = await db.ExerciseJournals.Include(ej => ej.Exercise).ThenInclude(e => e.ExerciseInTasks).Where(ej => ej.UserTaskId == userTask.Id).ToListAsync();
+                foreach (var exerciseStatus in request.ExerciseList)
+                {
+                    var exerciseJournal = exerciseJournals.Find(ej => ej.ExerciseId == exerciseStatus.ExerciseId);
+                    if (exerciseJournal == null)
+                        return Results.InternalServerError();
+                    var repeats = exerciseJournal.Exercise.ExerciseInTasks
+                            .Where(eit => eit.TaskId == userTask.TaskId)
+                            .Select(eit => eit.Repeats)
+                            .FirstOrDefault();
+                    if ((exerciseStatus.ExersiceStatus == "PENDING" || exerciseStatus.ExersiceStatus == "SKIPPED"))
+                    {
+                        userTask.RewardSum -= exerciseJournal.Status == "COMPLETED" ? exerciseJournal.Exercise.Reward * repeats : 0;
+                        exerciseJournal.Calories -= exerciseJournal.Status == "COMPLETED" ? exerciseJournal.Exercise.DefaultCalories * repeats : 0;
+                        exerciseJournal.Status = exerciseStatus.ExersiceStatus;
+                    }
+                    else if (exerciseStatus.ExersiceStatus == "COMPLETED")
+                    {
+                        userTask.RewardSum += exerciseJournal.Status != "COMPLETED" ? exerciseJournal.Exercise.Reward * repeats : 0;
+                        exerciseJournal.Calories += exerciseJournal.Status != "COMPLETED" ? exerciseJournal.Exercise.DefaultCalories * repeats : 0;
+                        exerciseJournal.Status = exerciseStatus.ExersiceStatus;
+                    }
+                }
+                await db.SaveChangesAsync();
+                return Results.Ok();
+            }).RequireAuthorization();
+            app.MapGet("/api/tasks/{taskId:Guid}/progress", async (Guid taskId, ClaimsPrincipal user, sportappContext db) =>
+            {
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+                if (currentUser == null)
+                    return Results.InternalServerError();
+                var task = await db.Tasks.Where(t => t.Id == taskId).FirstOrDefaultAsync();
+                if (task == null)
+                    return Results.NotFound();
+                UserTask? userTask = db.UserTasks.Where(ut => ut.UserId == currentUser.Id && ut.TaskId == task.Id && ut.Status == "IN_PROGRESS").Include(ut => ut.ExerciseJournals).FirstOrDefault();
+                if (userTask == null)
+                    return Results.Conflict(new { error = "Тренировка не начата" });
+                List<ExerciseProgressAnswer> listProgress = new List<ExerciseProgressAnswer>();
+                listProgress = userTask.ExerciseJournals.Select(ej => new ExerciseProgressAnswer(ej.ExerciseId, ej.Status, ej.Calories)).ToList();
+                return Results.Ok(new ProgressAnswer(listProgress, userTask.RewardSum));
+            }).RequireAuthorization();
+            app.MapPost("/api/tasks/{taskId:Guid}/finish", async (Guid taskId, [FromBody] FinishRequest request, ClaimsPrincipal user, sportappContext db) =>
+            {
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+                if (currentUser == null)
+                    return Results.InternalServerError();
+                var task = await db.Tasks.Where(t => t.Id == taskId).FirstOrDefaultAsync();
+                if (task == null)
+                    return Results.NotFound();
+                UserTask? userTask = db.UserTasks.Where(ut => ut.UserId == currentUser.Id && ut.TaskId == task.Id && ut.Status == "IN_PROGRESS").Include(ut => ut.ExerciseJournals).FirstOrDefault();
+                if (userTask == null)
+                    return Results.Conflict(new { error = "Тренировка не начата" });
+                var errors = new Dictionary<string, string[]>();
+                if (string.IsNullOrEmpty(request.IdempotencyKey))
+                    errors["IdempotencyKey"] = new[] { "Ключ транзации обязателен" };
+                else if (request.IdempotencyKey.Length > 255)
+                    errors["IdempotencyKey"] = new[] { "Ключ транзации должен быть не длиннее 255 символов" };
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                Transaction? oldTransaction = db.Transactions.Where(t => t.UserId == currentUser.Id && t.IdempotencyKey == request.IdempotencyKey).Include(t => t.BoughtItem).FirstOrDefault();
+                if (oldTransaction != null)
+                {
+                    return Results.Conflict(new { error = "Задание уже было завершено" });
+                }
+
+                userTask.Status = "COMPLETED";
+                userTask.EndedAt = DateTime.UtcNow;
+                currentUser.Balance += userTask.RewardSum;
+
+                Transaction transaction = new Transaction();
+                transaction.UserId = currentUser.Id;
+                transaction.Amount = userTask.RewardSum;
+                transaction.TransactionType = "TASK_REWARD";
+                transaction.EndedUserTaskId = userTask.Id;
+                transaction.IdempotencyKey = request.IdempotencyKey;
+                db.Transactions.Add(transaction);
+
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            }).RequireAuthorization();
+            app.MapGet("/api/users/me/tasks", async (ClaimsPrincipal user, sportappContext db) =>
+            {
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+                if (currentUser == null)
+                    return Results.InternalServerError();
+                List<UserTask> userTasks = await db.UserTasks.Include(ut => ut.Task).Include(ut => ut.ExerciseJournals).Where(ut => ut.UserId == currentUser.Id).ToListAsync();
+                List<TaskProgressAnswer> taskProgressAnswers = new List<TaskProgressAnswer>();
+                foreach(var userTask in userTasks)
+                {
+                    List<ExerciseProgressAnswer> listProgress = new List<ExerciseProgressAnswer>();
+                    listProgress = userTask.ExerciseJournals.Select(ej => new ExerciseProgressAnswer(ej.ExerciseId, ej.Status, ej.Calories)).ToList();
+                    taskProgressAnswers.Add(new TaskProgressAnswer(userTask.TaskId, listProgress, userTask.Status, userTask.RewardSum));
+                }
+
+                return Results.Ok(taskProgressAnswers);
+            }).RequireAuthorization();
+            app.MapGet("/api/users/me/items", async (ClaimsPrincipal user, sportappContext db) =>
+            {
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.Include(u => u.Promocodes).ThenInclude(p => p.Item).FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+                if (currentUser == null)
+                    return Results.InternalServerError();
+                
+                List<BuyAnswer> buyAnswers = new List<BuyAnswer>();
+                buyAnswers = currentUser.Promocodes.Select(p => new BuyAnswer(p.Item.Name, p.Code, p.ClaimedAt)).ToList();
+
+                return Results.Ok(buyAnswers);
+            }).RequireAuthorization();
             app.Run();
         }
         
