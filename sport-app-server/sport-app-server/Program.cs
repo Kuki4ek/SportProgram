@@ -1454,7 +1454,7 @@ namespace sport_app_server
 
                 return Results.Ok(new TaskTagsAnswer(tagIds));
             }).RequireAuthorization();
-            app.MapGet("/api/shop/categories", async (sportappContext db) => //-----------------------------------------------------------
+            app.MapGet("/api/shop/categories", async (sportappContext db) => 
             {
                 return await db.Categories.Select(c => new CategoryAnswer(c.Id, c.Name, c.Icon)).ToListAsync();
             }).RequireAuthorization();
@@ -1797,7 +1797,7 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
                 return Results.Ok(new BuyAnswer(item.Name, promocode.Code, promocode.ClaimedAt));
             }).RequireAuthorization();
-            app.MapPost("/api/tasks/{taskId:Guid}/start", async (Guid taskId, ClaimsPrincipal user, sportappContext db) => //-----------------------------
+            app.MapPost("/api/tasks/{taskId:Guid}/start", async (Guid taskId, ClaimsPrincipal user, sportappContext db) => 
             {
                 var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
                 Guid userGuid;
