@@ -1924,7 +1924,7 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
                 return Results.Ok();
             }).RequireAuthorization();
-            app.MapGet("/api/tasks/{taskId:Guid}/status", async (Guid taskId, ClaimsPrincipal user, sportappContext db) =>
+            app.MapGet("/api/tasks/{taskId:Guid}/progress", async (Guid taskId, ClaimsPrincipal user, sportappContext db) =>
             {
                 var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
                 Guid userGuid;
@@ -1943,7 +1943,7 @@ namespace sport_app_server
                 listProgress = userTask.ExerciseJournals.Select(ej => new ExerciseProgressAnswer(ej.ExerciseId, ej.Status, ej.Calories)).ToList();
                 return Results.Ok(new ProgressAnswer(listProgress, userTask.RewardSum));
             }).RequireAuthorization();
-            app.MapGet("/api/tasks/{taskId:Guid}/finish", async (Guid taskId, FinishRequest request, ClaimsPrincipal user, sportappContext db) =>
+            app.MapPost("/api/tasks/{taskId:Guid}/finish", async (Guid taskId, [FromBody] FinishRequest request, ClaimsPrincipal user, sportappContext db) =>
             {
                 var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
                 Guid userGuid;
