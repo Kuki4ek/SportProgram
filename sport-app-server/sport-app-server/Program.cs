@@ -1858,7 +1858,7 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
                 return Results.Ok();
             }).RequireAuthorization();
-            app.MapPatch("/api/tasks/{taskId:Guid}/progress", async (Guid taskId, ProgressRecord request, ClaimsPrincipal user, sportappContext db) =>
+            app.MapPatch("/api/tasks/{taskId:Guid}/progress", async (Guid taskId, [FromBody] ProgressRecord request, ClaimsPrincipal user, sportappContext db) =>
             {
                 var errors = new Dictionary<string, string[]>();
                 var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
@@ -1906,15 +1906,17 @@ namespace sport_app_server
                             .Where(eit => eit.TaskId == userTask.TaskId)
                             .Select(eit => eit.Repeats)
                             .FirstOrDefault();
-                    if (exerciseStatus.ExersiceStatus == "PENDING" || exerciseStatus.ExersiceStatus == "SKIPPED")
+                    if ((exerciseStatus.ExersiceStatus == "PENDING" || exerciseStatus.ExersiceStatus == "SKIPPED"))
                     {
-                        userTask.RewardSum -= exerciseJournal.Exercise.Reward * repeats;
+                        userTask.RewardSum -= exerciseJournal.Status == "COMPLETED" ? exerciseJournal.Exercise.Reward * repeats : 0;
+                        exerciseJournal.Calories -= exerciseJournal.Status == "COMPLETED" ? exerciseJournal.Exercise.DefaultCalories * repeats : 0;
                         exerciseJournal.Status = exerciseStatus.ExersiceStatus;
                         exerciseJournal.Calories -= exerciseJournal.Exercise.DefaultCalories * repeats;
                     }
                     else if (exerciseStatus.ExersiceStatus == "COMPLETED")
                     {
-                        userTask.RewardSum += exerciseJournal.Exercise.Reward * repeats;
+                        userTask.RewardSum += exerciseJournal.Status != "COMPLETED" ? exerciseJournal.Exercise.Reward * repeats : 0;
+                        exerciseJournal.Calories += exerciseJournal.Status != "COMPLETED" ? exerciseJournal.Exercise.DefaultCalories * repeats : 0;
                         exerciseJournal.Status = exerciseStatus.ExersiceStatus;
                         exerciseJournal.Calories += exerciseJournal.Exercise.DefaultCalories * repeats;
                     }
