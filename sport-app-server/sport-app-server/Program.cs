@@ -42,6 +42,8 @@ namespace sport_app_server
     public record PromocodeAnswer(Guid Id, Guid ItemId, string Code, string Status, Guid? ClaimedByUserId, DateTime? ClaimedAt);
     public record BuyRequest(string IdempotencyKey);
     public record BuyAnswer(string Promocode);
+    public record ExerciseProgress(int ExerciseId, string ExersiceStatus);
+    public record ProgressRecord(List<ExerciseProgress> ExerciseList);
     public class Program
     {
         
@@ -1853,6 +1855,67 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
                 return Results.Ok();
             }).RequireAuthorization();
+            app.MapPatch("/api/tasks/{taskId:Guid}/progress", async (Guid taskId, ProgressRecord request, ClaimsPrincipal user, sportappContext db) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+                if (currentUser == null)
+                    return Results.InternalServerError();
+                var task = await db.Tasks.Where(t => t.Id == taskId).FirstOrDefaultAsync();
+                if (task == null)
+                    return Results.NotFound();
+                UserTask? userTask = db.UserTasks.Where(ut => ut.UserId == currentUser.Id && ut.TaskId == task.Id && ut.Status == "IN_PROGRESS").Include(ut => ut.ExerciseJournals).FirstOrDefault();
+                if (userTask == null)
+                    return Results.Conflict(new { error = "Тренировка не начата" });
+                if (request.ExerciseList == null || request.ExerciseList.Count == 0)
+                {
+                    return Results.ValidationProblem(new Dictionary<string, string[]>
+                    {
+                        ["ExerciseList"] = new[] { "Список упражнений не может быть пустым" }
+                    });
+                }
+                string[] avaibleValues = new[] { "PENDING", "COMPLETED", "SKIPPED" };
+                List<int> exercises = await db.Exercises.Select(e => e.Id).ToListAsync();
+                foreach (var exerciseStatus in request.ExerciseList)
+                {
+                    if (!exercises.Contains(exerciseStatus.ExerciseId))
+                        return Results.NotFound($"Упражнения с номером {exerciseStatus.ExerciseId} не существует");
+                    if (!avaibleValues.Contains(exerciseStatus.ExersiceStatus))
+                        errors["ExersiceStatus"] = new[] { $"Недопустимый статус {exerciseStatus.ExersiceStatus}" };
+                    if (!userTask.ExerciseJournals.Select(ej => ej.ExerciseId).Any(ejId => ejId == exerciseStatus.ExerciseId))
+                        errors["ExersiceStatus"] = new[] { $"Упражнения с номером {exerciseStatus.ExerciseId} не существует в задании" };
+                }
+
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                var exerciseJournals = await db.ExerciseJournals.Include(ej => ej.Exercise).ThenInclude(e => e.ExerciseInTasks).Where(ej => ej.UserTaskId == userTask.Id).ToListAsync();
+                foreach (var exerciseStatus in request.ExerciseList)
+                {
+                    var exerciseJournal = exerciseJournals.Find(ej => ej.ExerciseId == exerciseStatus.ExerciseId);
+                    if (exerciseJournal == null)
+                        return Results.InternalServerError();
+                    var repeats = exerciseJournal.Exercise.ExerciseInTasks
+                            .Where(eit => eit.TaskId == userTask.TaskId)
+                            .Select(eit => eit.Repeats)
+                            .FirstOrDefault();
+                    if (exerciseStatus.ExersiceStatus == "PENDING" || exerciseStatus.ExersiceStatus == "SKIPPED")
+                    {
+                        userTask.RewardSum -= exerciseJournal.Exercise.Reward * repeats;
+                        exerciseJournal.Status = exerciseStatus.ExersiceStatus;
+                        exerciseJournal.Calories -= exerciseJournal.Exercise.DefaultCalories * repeats;
+                    }
+                    else if (exerciseStatus.ExersiceStatus == "COMPLETED")
+                    {
+                        userTask.RewardSum += exerciseJournal.Exercise.Reward * repeats;
+                        exerciseJournal.Status = exerciseStatus.ExersiceStatus;
+                        exerciseJournal.Calories += exerciseJournal.Exercise.DefaultCalories * repeats;
+                    }
+                }
                 await db.SaveChangesAsync();
                 return Results.Ok();
             }).RequireAuthorization();
