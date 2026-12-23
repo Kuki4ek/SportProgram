@@ -1714,7 +1714,7 @@ namespace sport_app_server
                 if (promocode == null)
                     return Results.NotFound();
                 if (promocode.Status == "CLAIMED")
-                    return Results.Conflict(new[] { "Промокод уже выдан пользователю, изменение невозможно" });
+                    return Results.Conflict(new { error = "Промокод уже выдан пользователю, изменение невозможно" });
                 promocode.Status = "EXPIRED";
                 await db.SaveChangesAsync();
                 return Results.Ok();
@@ -1725,7 +1725,7 @@ namespace sport_app_server
                 if (promocode == null)
                     return Results.NotFound();
                 if (promocode.Status == "CLAIMED")
-                    return Results.Conflict(new[] { "Промокод уже выдан пользователю, изменение невозможно" });
+                    return Results.Conflict(new { error = "Промокод уже выдан пользователю, изменение невозможно" });
                 promocode.Status = "AVAILABLE";
                 await db.SaveChangesAsync();
                 return Results.Ok();
@@ -1743,7 +1743,7 @@ namespace sport_app_server
                 if (item == null)
                     return Results.NotFound();
                 if (!item.IsConsumable && await db.Promocodes.AnyAsync(p => (p.ItemId == itemId && p.ClaimedByUserId == currentUser.Id)))
-                    return Results.Conflict(new[] { "Этот товар можно купить только один раз" });
+                    return Results.Conflict(new { error = "Этот товар можно купить только один раз" });
                 var promocode = db.Promocodes.Where(p => (p.ItemId == itemId && p.Status == "AVAILABLE")).FirstOrDefault();
                 if (promocode == null)
                     return Results.Conflict(new { error = "Этот товар временно недоступен: позиции закончились" });
