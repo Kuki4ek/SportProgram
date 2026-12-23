@@ -6,6 +6,11 @@ import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.OkHttpClient
 
 /** Exact payload for POST /api/auth/register. */
 data class RegisterRequest(
@@ -422,6 +427,13 @@ object AuthApi {
     )
 
     private val refreshLock = Any()
+    private val patchHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
     @Volatile private var lastRefreshSourceToken: String? = null
     @Volatile private var lastRefreshResult: RefreshTokenApiResult.Success? = null
     @Volatile private var lastRefreshAtMillis: Long = 0L
@@ -468,6 +480,26 @@ object AuthApi {
             normalized.startsWith("http://", ignoreCase = true) ||
                 normalized.startsWith("https://", ignoreCase = true)
         ) { "Адрес сервера должен начинаться с http:// или https://." }
+
+        if (method.equals("PATCH", ignoreCase = true)) {
+            val requestBody = payload?.toString()
+                ?.toRequestBody("application/json; charset=utf-8".toMediaType())
+                ?: ByteArray(0).toRequestBody(null)
+            val requestBuilder = Request.Builder()
+                .url("$normalized$path")
+                .header("Accept", "application/json, application/problem+json")
+                .method(method.uppercase(), requestBody)
+            if (!bearerToken.isNullOrBlank()) {
+                requestBuilder.header("Authorization", "Bearer $bearerToken")
+            }
+            patchHttpClient.newCall(requestBuilder.build()).execute().use { response ->
+                return HttpResult(
+                    response.code,
+                    response.body?.string().orEmpty(),
+                    response.header("Authorization")
+                )
+            }
+        }
 
         val connection = URL("$normalized$path").openConnection() as HttpURLConnection
         try {
@@ -542,8 +574,12 @@ object AuthApi {
     )
 
     private fun errorFromJson(result: HttpResult): String? {
-        val json = result.json() ?: return null
-        return findString(json, setOf("detail", "message", "title", "error", "error_status"))
+        val json = result.json()
+        if (json == null) {
+            // Backward compatibility with older API builds that returned a plain-text 409 body.
+            return result.body.trim().takeIf { result.status == 409 && it.isNotBlank() }
+        }
+        return findString(json, setOf("error", "detail", "message", "title", "error_status"))
             ?.takeIf { it.isNotBlank() }
     }
 

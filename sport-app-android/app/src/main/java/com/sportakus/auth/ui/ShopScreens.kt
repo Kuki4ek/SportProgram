@@ -43,6 +43,7 @@ import com.sportakus.auth.data.api.Partner
 import com.sportakus.auth.data.api.ShopCategory
 import com.sportakus.auth.data.api.ShopItem
 import com.sportakus.auth.data.api.ShopItemRequest
+import com.sportakus.auth.data.api.UserBoughtItem
 import coil.compose.AsyncImage
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -56,6 +57,9 @@ fun ShopScreen(
     message: String?,
     buyingItemId: String?,
     purchaseCode: String?,
+    purchaseItemName: String?,
+    purchaseClaimedAt: String?,
+    purchasedItems: List<UserBoughtItem>,
     onDismissPurchase: () -> Unit,
     onOpenPartners: () -> Unit,
     onAddPartner: () -> Unit,
@@ -73,6 +77,7 @@ fun ShopScreen(
     var deleteTarget by remember { mutableStateOf<ShopItem?>(null) }
     var buyTarget by remember { mutableStateOf<ShopItem?>(null) }
     var gridView by rememberSaveable { mutableStateOf(false) }
+    var selectedShopTab by rememberSaveable { mutableStateOf(0) }
     val clipboard = LocalClipboardManager.current
 
     val visible = products.filter { product ->
@@ -83,10 +88,25 @@ fun ShopScreen(
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp).padding(bottom = 108.dp)
-        ) {
+        if (!isAdmin) {
+            TabRow(selectedTabIndex = selectedShopTab.coerceIn(0, 1)) {
+                Tab(
+                    selected = selectedShopTab == 0,
+                    onClick = { selectedShopTab = 0 },
+                    text = { Text("Магазин") }
+                )
+                Tab(
+                    selected = selectedShopTab == 1,
+                    onClick = { selectedShopTab = 1 },
+                    text = { Text(if (purchasedItems.isEmpty()) "Мои покупки" else "Мои покупки · ${purchasedItems.size}") }
+                )
+            }
+        }
+        if (isAdmin || selectedShopTab == 0) {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp).padding(bottom = 108.dp)
+            ) {
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = query,
@@ -262,6 +282,81 @@ fun ShopScreen(
                 }
             }
             Spacer(Modifier.height(14.dp))
+            }
+        } else {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp).padding(bottom = 108.dp)
+            ) {
+                Spacer(Modifier.height(18.dp))
+                Text("Мои покупки", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Text(
+                    "Все полученные промокоды в одном месте.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(14.dp))
+                if (purchasedItems.isEmpty()) {
+                    Surface(
+                        Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                Icons.Filled.ShoppingBasket,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(38.dp)
+                            )
+                            Spacer(Modifier.height(9.dp))
+                            Text("Покупок пока нет", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "После покупки товара его промокод появится здесь.",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                } else {
+                    purchasedItems.forEach { bought ->
+                        Surface(
+                            Modifier.fillMaxWidth().padding(bottom = 9.dp),
+                            shape = RoundedCornerShape(15.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(13.dp)) {
+                                Text(bought.name.ifBlank { "Покупка" }, fontWeight = FontWeight.SemiBold)
+                                if (bought.claimedAt.isNotBlank()) {
+                                    Text(
+                                        "Получено: ${formatClaimedAt(bought.claimedAt)}",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        bought.promocode,
+                                        Modifier.weight(1f),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 16.sp
+                                    )
+                                    TextButton(onClick = {
+                                        clipboard.setText(AnnotatedString(bought.promocode))
+                                    }) { Text("Копировать") }
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+            }
         }
     }
 
@@ -305,11 +400,17 @@ fun ShopScreen(
             title = { Text("Покупка выполнена") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    purchaseItemName?.takeIf { it.isNotBlank() }?.let {
+                        Text("Товар: $it", fontWeight = FontWeight.SemiBold)
+                    }
+                    purchaseClaimedAt?.takeIf { it.isNotBlank() }?.let {
+                        Text("Получено: ${formatClaimedAt(it)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Text("Твой промокод:", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp)) {
                         Text(code, modifier = Modifier.fillMaxWidth().padding(14.dp), fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     }
-                    Text("Сохрани промокод. Его можно использовать согласно условиям партнёра.", style = MaterialTheme.typography.bodySmall)
+                    Text("Промокод также сохранён в разделе «Мои покупки».", style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = {
@@ -318,6 +419,12 @@ fun ShopScreen(
             dismissButton = { TextButton(onClick = onDismissPurchase) { Text("Закрыть") } }
         )
     }
+}
+
+private fun formatClaimedAt(raw: String): String {
+    val value = raw.trim()
+    if (value.isBlank()) return value
+    return value.replace("T", " ").removeSuffix("Z").take(19)
 }
 
 @Composable
@@ -369,7 +476,12 @@ private fun ShopProductCard(
                         Text(product.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text("$categoryName · $partnerName", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("${product.price} ✦", color = Color(0xFF00AFC6), fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text(if (product.isConsumable) "Расходуемый товар" else "Многоразовый товар", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            if (product.isConsumable) "Расходуемый · повторные покупки при наличии промокодов"
+                            else "Многоразовый · одна покупка на пользователя",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
                 Spacer(Modifier.height(9.dp))
@@ -442,7 +554,11 @@ private fun ProductEditorDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Расходуемый товар", fontWeight = FontWeight.SemiBold)
-                        Text("Если выключено, пользователь сможет купить товар только один раз.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "Включено — можно покупать повторно, но для каждой покупки нужен свободный промокод. Выключено — товар можно купить один раз и использовать многократно.",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     Switch(checked = isConsumable, onCheckedChange = { isConsumable = it })
                 }

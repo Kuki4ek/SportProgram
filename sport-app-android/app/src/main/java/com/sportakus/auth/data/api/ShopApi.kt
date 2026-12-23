@@ -50,7 +50,11 @@ data class ShopPromocodeRequest(
 )
 
 data class ShopBuyRequest(val idempotencyKey: String)
-data class ShopBuyAnswer(val promocode: String)
+data class ShopBuyAnswer(
+    val name: String = "",
+    val promocode: String,
+    val claimedAt: String = ""
+)
 
 sealed class ShopApiResult<out T> {
     abstract val httpStatus: Int?
@@ -210,7 +214,13 @@ object ShopApi {
             refreshToken,
             JSONObject().put("idempotencyKey", idempotencyKey)
         ),
-        { json -> ShopBuyAnswer(requiredString(json, "promocode")) },
+        { json ->
+            ShopBuyAnswer(
+                name = json.optIgnoreCase("name").asString().orEmpty(),
+                promocode = requiredString(json, "promocode"),
+                claimedAt = json.optIgnoreCase("claimedAt").asString().orEmpty()
+            )
+        },
         "Не удалось купить товар"
     )
 

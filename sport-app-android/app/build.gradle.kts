@@ -66,6 +66,9 @@ dependencies {
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 
+    // PATCH requests for workout progress (the platform HttpURLConnection rejects PATCH).
+    implementation("com.squareup.okhttp3:okhttp:4.11.0")
+
     // Phone number formatting
     implementation("com.googlecode.libphonenumber:libphonenumber:9.0.41")
 
