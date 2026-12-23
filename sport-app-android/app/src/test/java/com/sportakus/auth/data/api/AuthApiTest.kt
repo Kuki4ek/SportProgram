@@ -2,6 +2,7 @@ package com.sportakus.auth.data.api
 
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -22,8 +23,8 @@ import org.robolectric.annotation.Config
  *  - POST /api/auth/login {email|phone|login, password} -> {refreshToken};
  *  - затем клиент сам обменивает refreshToken через POST /api/auth/refresh -> {jwt, refreshToken}.
  *
- * AuthApi использует блокирующий java.net.HttpURLConnection, поэтому все проверки
- * синхронные и не требуют kotlinx-coroutines-test.
+ * AuthApi использует блокирующие HTTP-клиенты (HttpURLConnection и OkHttp для PATCH),
+ * поэтому проверки синхронные и не требуют kotlinx-coroutines-test.
  *
  * Тесты запускаются под Robolectric: AuthApi собирает тела запросов через
  * android-класс org.json.JSONObject, чьи методы в plain-JVM — заглушки
@@ -122,6 +123,118 @@ class AuthApiTest {
         assertEquals("Пароль должен содержать не менее 8 символов.", shortPassword.message)
         assertEquals("Введите код подтверждения почты.", blankEmailCode.message)
         assertEquals(0, server.requestCount)
+    }
+
+    // ------------------------------------------------------------------
+    // Новые правила ошибок и HTTP PATCH для прогресса тренировок.
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `authorized PATCH отправляет Bearer и поле exersiceStatus`() {
+        enqueue(200)
+        val payload = JSONObject().put(
+            "exerciseList",
+            JSONArray().put(
+                JSONObject()
+                    .put("exerciseId", 7)
+                    .put("exersiceStatus", "COMPLETED")
+            )
+        )
+
+        val result = AuthApi.executeAuthorizedJsonRequest(
+            baseUrl = baseUrl(),
+            path = "/api/tasks/11111111-1111-1111-1111-111111111111/progress",
+            method = "PATCH",
+            payload = payload,
+            accessTokenValue = "test-access-token",
+            storedRefreshToken = null
+        )
+
+        assertEquals(200, result.httpStatus)
+        val request = server.takeRequest()
+        assertEquals("PATCH", request.method)
+        assertEquals("Bearer test-access-token", request.getHeader("Authorization"))
+        val sent = JSONObject(request.body.readUtf8())
+            .getJSONArray("exerciseList")
+            .getJSONObject(0)
+        assertEquals(7, sent.getInt("exerciseId"))
+        assertEquals("COMPLETED", sent.getString("exersiceStatus"))
+    }
+
+    @Test
+    fun `история тренировок разбирает статусы упражнений и rewardSum`() {
+        enqueue(
+            200,
+            """[{"taskId":"11111111-1111-1111-1111-111111111111","exerciseList":[{"exerciseId":7,"exersiceStatus":"COMPLETED","calories":42.5}],"taskStatus":"COMPLETED","rewardSum":18}]"""
+        )
+
+        val tasks = when (val result = UserActivityApi.getUserTasks(baseUrl(), "access-token", null)) {
+            is UserActivityApiResult.Success -> result.data
+            is UserActivityApiResult.Failure -> error(result.message)
+            is UserActivityApiResult.EmptySuccess -> emptyList()
+        }
+
+        assertEquals(1, tasks.size)
+        assertEquals("COMPLETED", tasks.single().taskStatus)
+        assertEquals(18, tasks.single().rewardSum)
+        assertEquals("COMPLETED", tasks.single().exerciseList.single().exerciseStatus)
+        assertEquals(42.5, tasks.single().exerciseList.single().calories, 0.001)
+    }
+
+    @Test
+    fun `список покупок разбирает name promocode и claimedAt`() {
+        enqueue(200, """[{"name":"Протеин","promocode":"SPORT2025","claimedAt":"2026-12-23T09:30:00Z"}]""")
+
+        val items = when (val result = UserActivityApi.getBoughtItems(baseUrl(), "access-token", null)) {
+            is UserActivityApiResult.Success -> result.data
+            is UserActivityApiResult.Failure -> error(result.message)
+            is UserActivityApiResult.EmptySuccess -> emptyList()
+        }
+
+        assertEquals(1, items.size)
+        assertEquals("Протеин", items.single().name)
+        assertEquals("SPORT2025", items.single().promocode)
+        assertEquals("2026-12-23T09:30:00Z", items.single().claimedAt)
+    }
+
+    @Test
+    fun `покупка разбирает расширенный ответ backend`() {
+        enqueue(200, """{"name":"Протеин","promocode":"SPORT2025","claimedAt":"2026-12-23T09:30:00Z"}""")
+
+        val answer = when (val result = ShopApi.buyItem(
+            baseUrl(), "11111111-1111-1111-1111-111111111111", "buy-key",
+            "access-token", null
+        )) {
+            is ShopApiResult.Success -> result.data
+            is ShopApiResult.Failure -> error(result.message)
+            is ShopApiResult.EmptySuccess -> error("Сервер не вернул тело покупки")
+        }
+
+        assertEquals("Протеин", answer.name)
+        assertEquals("SPORT2025", answer.promocode)
+        assertEquals("2026-12-23T09:30:00Z", answer.claimedAt)
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("Bearer access-token", request.getHeader("Authorization"))
+        assertEquals("buy-key", JSONObject(request.body.readUtf8()).getString("idempotencyKey"))
+    }
+
+    @Test
+    fun `409 читает JSON error и сохраняет обратную совместимость с plain text`() {
+        enqueue(409, """{"error":"Тренировка уже начата"}""")
+        enqueue(409, "Старая ошибка конфликта")
+
+        val jsonResult = AuthApi.executeAuthorizedJsonRequest(
+            baseUrl = baseUrl(), path = "/api/tasks/id/start", method = "POST",
+            accessTokenValue = "access-token", storedRefreshToken = null
+        )
+        val textResult = AuthApi.executeAuthorizedJsonRequest(
+            baseUrl = baseUrl(), path = "/api/tasks/id/start", method = "POST",
+            accessTokenValue = "access-token", storedRefreshToken = null
+        )
+
+        assertEquals("Тренировка уже начата", jsonResult.message)
+        assertEquals("Старая ошибка конфликта", textResult.message)
     }
 
     // ------------------------------------------------------------------

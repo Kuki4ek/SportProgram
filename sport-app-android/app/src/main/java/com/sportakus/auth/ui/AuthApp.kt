@@ -70,13 +70,17 @@ import com.sportakus.auth.data.api.ShopItemRequest
 import com.sportakus.auth.data.api.ShopPromocode
 import com.sportakus.auth.data.api.ShopPromocodeRequest
 import com.sportakus.auth.data.api.CurrentUserApiResult
+import com.sportakus.auth.data.api.UserActivityApi
+import com.sportakus.auth.data.api.UserActivityApiResult
+import com.sportakus.auth.data.api.UserTaskProgressAnswer
+import com.sportakus.auth.data.api.TaskProgressAnswer
+import com.sportakus.auth.data.api.UserBoughtItem
 import com.sportakus.auth.data.token.TokenStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.withContext
 
@@ -154,17 +158,29 @@ fun AuthApp() {
     var excludedProfileTagIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var favoriteExerciseIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var coinBalanceHistory by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var userWorkoutHistory by remember { mutableStateOf<List<UserTaskProgressAnswer>>(emptyList()) }
+    var workoutRewardEntries by remember { mutableStateOf<List<WorkoutRewardEntry>>(emptyList()) }
+    var userWorkoutHistoryLoading by remember { mutableStateOf(false) }
+    var activeWorkoutTaskId by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeWorkoutProgress by remember { mutableStateOf<TaskProgressAnswer?>(null) }
+    var activeWorkoutProgressLoading by remember { mutableStateOf(false) }
+    var activeWorkoutActionLoading by remember { mutableStateOf(false) }
+    var activeWorkoutStarting by remember { mutableStateOf(false) }
     var streakDays by remember { mutableStateOf(0) }
     var mainReturnToShop by rememberSaveable { mutableStateOf(false) }
     val shopProducts = remember { mutableStateListOf<ShopItem>() }
     val shopCategories = remember { mutableStateListOf<ShopCategory>() }
     val shopPromocodes = remember { mutableStateListOf<ShopPromocode>() }
+    val boughtItems = remember { mutableStateListOf<UserBoughtItem>() }
     var shopLoading by remember { mutableStateOf(false) }
     var shopPromocodesLoading by remember { mutableStateOf(false) }
+    var boughtItemsLoading by remember { mutableStateOf(false) }
     var shopSaving by remember { mutableStateOf(false) }
     var shopMessage by remember { mutableStateOf<String?>(null) }
     var buyingShopItemId by remember { mutableStateOf<String?>(null) }
     var purchasedPromocode by remember { mutableStateOf<String?>(null) }
+    var purchasedItemName by remember { mutableStateOf<String?>(null) }
+    var purchasedClaimedAt by remember { mutableStateOf<String?>(null) }
     var activeWorkoutTitle by rememberSaveable { mutableStateOf<String?>(null) }
     var activeWorkoutSeconds by rememberSaveable { mutableStateOf(0) }
     var activeWorkoutPaused by rememberSaveable { mutableStateOf(false) }
@@ -188,7 +204,21 @@ fun AuthApp() {
         shopProducts.clear()
         shopCategories.clear()
         shopPromocodes.clear()
+        boughtItemsLoading = false
+        userWorkoutHistoryLoading = false
+        boughtItems.clear()
         purchasedPromocode = null
+        purchasedItemName = null
+        purchasedClaimedAt = null
+        userWorkoutHistory = emptyList()
+        workoutRewardEntries = emptyList()
+        activeWorkoutTaskId = null
+        activeWorkoutTitle = null
+        activeWorkoutSeconds = 0
+        activeWorkoutPaused = false
+        activeWorkoutProgress = null
+        activeWorkoutProgressLoading = false
+        activeWorkoutActionLoading = false
         shopMessage = null
     }
     val toggleFavorite: (String) -> Unit = { id ->
@@ -227,6 +257,8 @@ fun AuthApp() {
         currentProfile = UserProfile()
         currentUserName = ""
         activeWorkoutTitle = null
+        activeWorkoutTaskId = null
+        activeWorkoutProgress = null
         activeWorkoutSeconds = 0
         activeWorkoutPaused = false
         partnerCatalog.clear()
@@ -280,8 +312,52 @@ fun AuthApp() {
     }
 
     val reportShopFailure: (ShopApiResult.Failure) -> Unit = { result ->
-        shopMessage = result.message
+        val noAvailablePromocodes = result.httpStatus == 409 && listOf(
+            "позиции закончились",
+            "временно недоступен",
+            "нет доступных промокодов"
+        ).any { marker -> result.message.contains(marker, ignoreCase = true) }
+        shopMessage = if (noAvailablePromocodes) {
+            "${result.message}. Для каждой новой покупки нужен отдельный свободный промокод со статусом AVAILABLE. Администратору нужно добавить промокоды в разделе управления магазином."
+        } else {
+            result.message
+        }
         if (result.httpStatus == 401) requireFreshLogin("Сессия магазина истекла. Войди в аккаунт повторно.")
+    }
+
+    val loadBoughtItems: () -> Unit = {
+        val accessToken = TokenStore.getAccessToken(context)
+        val refreshToken = TokenStore.getRefreshToken(context)
+        if (!accessToken.isNullOrBlank() && !isGuestSession && !boughtItemsLoading) {
+            boughtItemsLoading = true
+            coroutineScope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    UserActivityApi.getBoughtItems(serverBaseUrl, accessToken, refreshToken)
+                }
+                val renewedAccessToken = result.renewedAccessToken
+                if (!renewedAccessToken.isNullOrBlank()) {
+                    TokenStore.saveTokens(
+                        context,
+                        renewedAccessToken,
+                        result.renewedRefreshToken ?: refreshToken
+                    )
+                }
+                when (result) {
+                    is UserActivityApiResult.Success -> {
+                        boughtItems.clear()
+                        boughtItems.addAll(result.data.sortedByDescending { it.claimedAt })
+                    }
+                    is UserActivityApiResult.Failure -> {
+                        if (result.httpStatus == 401) requireFreshLogin("Сессия магазина истекла. Войди в аккаунт повторно.")
+                        else shopMessage = result.message
+                    }
+                    is UserActivityApiResult.EmptySuccess -> Unit
+                }
+                boughtItemsLoading = false
+            }
+        } else if (isGuestSession) {
+            boughtItems.clear()
+        }
     }
 
     val loadShopCatalog: () -> Unit = {
@@ -312,6 +388,7 @@ fun AuthApp() {
                                 shopProducts.clear()
                                 shopProducts.addAll(itemsResult.data)
                                 shopMessage = null
+                                loadBoughtItems()
                             }
                             is ShopApiResult.Failure -> {
                                 persistShopTokens(itemsResult, activeRefresh)
@@ -421,6 +498,103 @@ fun AuthApp() {
         }
     }
 
+    val persistActivityTokens: (UserActivityApiResult<*>, String?) -> Unit = { result, previousRefresh ->
+        val renewedAccessToken = result.renewedAccessToken
+        if (!renewedAccessToken.isNullOrBlank()) {
+            TokenStore.saveTokens(context, renewedAccessToken, result.renewedRefreshToken ?: previousRefresh)
+        }
+    }
+
+    val loadTaskProgress: (String) -> Unit = { taskId ->
+        val accessToken = TokenStore.getAccessToken(context)
+        val refreshToken = TokenStore.getRefreshToken(context)
+        if (accessToken.isNullOrBlank()) {
+            activeWorkoutProgress = null
+        } else if (!activeWorkoutProgressLoading) {
+            activeWorkoutProgressLoading = true
+            coroutineScope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    UserActivityApi.getTaskProgress(serverBaseUrl, taskId, accessToken, refreshToken)
+                }
+                persistActivityTokens(result, refreshToken)
+                when (result) {
+                    is UserActivityApiResult.Success -> activeWorkoutProgress = result.data
+                    is UserActivityApiResult.Failure -> {
+                        if (result.httpStatus == 401) requireFreshLogin("Сессия истекла при загрузке прогресса тренировки.")
+                        else notice = result.message
+                    }
+                    is UserActivityApiResult.EmptySuccess -> Unit
+                }
+                activeWorkoutProgressLoading = false
+            }
+        }
+    }
+
+    val loadUserTaskHistory: () -> Unit = {
+        val accessToken = TokenStore.getAccessToken(context)
+        val refreshToken = TokenStore.getRefreshToken(context)
+        if (!accessToken.isNullOrBlank() && !userWorkoutHistoryLoading && !isGuestSession) {
+            userWorkoutHistoryLoading = true
+            coroutineScope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    UserActivityApi.getUserTasks(serverBaseUrl, accessToken, refreshToken)
+                }
+                persistActivityTokens(result, refreshToken)
+                when (result) {
+                    is UserActivityApiResult.Success -> {
+                        userWorkoutHistory = result.data
+                        workoutRewardEntries = result.data
+                            .filter { it.taskStatus == "COMPLETED" }
+                            .groupBy { it.taskId }
+                            .map { (taskId, sessions) ->
+                                val taskName = serverTaskCatalog
+                                    .firstOrNull { it.id.equals(taskId, ignoreCase = true) }
+                                    ?.name
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: "Задание ${taskId.take(8)}"
+                                WorkoutRewardEntry(
+                                    title = taskName,
+                                    coins = sessions.sumOf { session -> session.rewardSum }.coerceAtLeast(0),
+                                    completedSessions = sessions.size
+                                )
+                            }
+                            .filter { it.coins > 0 }
+                            .sortedByDescending { it.coins }
+
+                        val activeTask = result.data.firstOrNull { it.taskStatus == "IN_PROGRESS" }
+                        if (activeTask != null) {
+                            activeWorkoutTaskId = activeTask.taskId
+                            activeWorkoutTitle = serverTaskCatalog
+                                .firstOrNull { it.id.equals(activeTask.taskId, ignoreCase = true) }
+                                ?.name ?: "Активная тренировка"
+                            activeWorkoutSeconds = 0
+                            activeWorkoutPaused = false
+                            activeWorkoutProgress = TaskProgressAnswer(
+                                exerciseList = activeTask.exerciseList,
+                                rewardSum = activeTask.rewardSum
+                            )
+                            loadTaskProgress(activeTask.taskId)
+                        } else {
+                            activeWorkoutTaskId = null
+                            activeWorkoutTitle = null
+                            activeWorkoutProgress = null
+                            activeWorkoutSeconds = 0
+                            activeWorkoutPaused = false
+                        }
+                    }
+                    is UserActivityApiResult.Failure -> {
+                        if (result.httpStatus == 401) requireFreshLogin("Сессия истекла при загрузке истории тренировок.")
+                    }
+                    is UserActivityApiResult.EmptySuccess -> Unit
+                }
+                userWorkoutHistoryLoading = false
+            }
+        } else if (isGuestSession) {
+            userWorkoutHistory = emptyList()
+            workoutRewardEntries = emptyList()
+        }
+    }
+
     val loadWorkoutCatalog: () -> Unit = {
         val accessToken = TokenStore.getAccessToken(context)
         val refreshToken = TokenStore.getRefreshToken(context)
@@ -479,6 +653,7 @@ fun AuthApp() {
                         })
                         workoutCatalogError = null
                         surveyTagsError = null
+                        loadUserTaskHistory()
                     }
                     is WorkoutCatalogApiResult.Failure -> {
                         if (!result.renewedAccessToken.isNullOrBlank()) {
@@ -584,6 +759,220 @@ fun AuthApp() {
         }
     }
 
+    val clearActiveWorkout: () -> Unit = {
+        activeWorkoutTaskId = null
+        activeWorkoutTitle = null
+        activeWorkoutProgress = null
+        activeWorkoutSeconds = 0
+        activeWorkoutPaused = false
+        activeWorkoutActionLoading = false
+        activeWorkoutStarting = false
+    }
+
+    val startWorkout: (WorkoutExercise) -> Unit = { exercise ->
+        if (isGuestSession || exercise.id.startsWith("demo-")) {
+            activeWorkoutTaskId = null
+            activeWorkoutProgress = null
+            activeWorkoutTitle = exercise.title
+            activeWorkoutSeconds = 0
+            activeWorkoutPaused = false
+            destination = AuthDestination.MAIN_APP
+        } else if (activeWorkoutStarting || activeWorkoutActionLoading) {
+            Unit
+        } else {
+            val accessToken = TokenStore.getAccessToken(context)
+            val refreshToken = TokenStore.getRefreshToken(context)
+            if (accessToken.isNullOrBlank()) {
+                notice = "Для начала тренировки необходимо войти в аккаунт."
+            } else {
+                activeWorkoutStarting = true
+                notice = null
+                coroutineScope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        UserActivityApi.startTask(serverBaseUrl, exercise.id, accessToken, refreshToken)
+                    }
+                    persistActivityTokens(result, refreshToken)
+                    when (result) {
+                        is UserActivityApiResult.EmptySuccess -> {
+                            activeWorkoutTaskId = exercise.id
+                            activeWorkoutTitle = exercise.title
+                            activeWorkoutSeconds = 0
+                            activeWorkoutPaused = false
+                            activeWorkoutProgress = null
+                            destination = AuthDestination.MAIN_APP
+                            loadTaskProgress(exercise.id)
+                        }
+                        is UserActivityApiResult.Failure -> {
+                            if (result.httpStatus == 409 && result.message.contains("уже начата", ignoreCase = true)) {
+                                // The request may have succeeded earlier and the client may have lost its response.
+                                activeWorkoutTaskId = exercise.id
+                                activeWorkoutTitle = exercise.title
+                                activeWorkoutSeconds = 0
+                                activeWorkoutPaused = false
+                                destination = AuthDestination.MAIN_APP
+                                loadTaskProgress(exercise.id)
+                            } else {
+                                notice = result.message
+                                if (result.httpStatus == 401) requireFreshLogin("Сессия истекла. Войди в аккаунт повторно.")
+                            }
+                        }
+                        is UserActivityApiResult.Success<*> -> Unit
+                    }
+                    activeWorkoutStarting = false
+                }
+            }
+        }
+    }
+
+    val updateActiveExerciseStatus: (Int, String) -> Unit = { exerciseId, status ->
+        val taskId = activeWorkoutTaskId
+        val accessToken = TokenStore.getAccessToken(context)
+        val refreshToken = TokenStore.getRefreshToken(context)
+        if (taskId.isNullOrBlank()) {
+            notice = "Прогресс доступен только для тренировки, запущенной на сервере."
+        } else if (accessToken.isNullOrBlank()) {
+            notice = "Для обновления прогресса необходимо войти в аккаунт."
+        } else if (!activeWorkoutActionLoading) {
+            activeWorkoutActionLoading = true
+            coroutineScope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    UserActivityApi.updateTaskProgress(
+                        serverBaseUrl,
+                        taskId,
+                        mapOf(exerciseId to status),
+                        accessToken,
+                        refreshToken
+                    )
+                }
+                persistActivityTokens(result, refreshToken)
+                when (result) {
+                    is UserActivityApiResult.EmptySuccess -> loadTaskProgress(taskId)
+                    is UserActivityApiResult.Failure -> {
+                        notice = result.message
+                        if (result.httpStatus == 401) requireFreshLogin("Сессия истекла при сохранении прогресса.")
+                    }
+                    is UserActivityApiResult.Success<*> -> Unit
+                }
+                activeWorkoutActionLoading = false
+            }
+        }
+    }
+
+    val cancelActiveWorkout: () -> Unit = {
+        val taskId = activeWorkoutTaskId
+        if (taskId.isNullOrBlank()) {
+            // Guest/demo sessions are local previews and never create server rewards.
+            clearActiveWorkout()
+        } else {
+            val accessToken = TokenStore.getAccessToken(context)
+            val refreshToken = TokenStore.getRefreshToken(context)
+            if (accessToken.isNullOrBlank()) {
+                notice = "Для отмены тренировки необходимо войти в аккаунт."
+            } else if (!activeWorkoutActionLoading) {
+                activeWorkoutActionLoading = true
+                coroutineScope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        UserActivityApi.cancelTask(serverBaseUrl, taskId, accessToken, refreshToken)
+                    }
+                    persistActivityTokens(result, refreshToken)
+                    when (result) {
+                        is UserActivityApiResult.EmptySuccess -> {
+                            clearActiveWorkout()
+                            notice = "Тренировка отменена. Награда не начислена."
+                            loadUserTaskHistory()
+                        }
+                        is UserActivityApiResult.Failure -> {
+                            if (result.httpStatus == 409 && result.message.contains("не начата", ignoreCase = true)) {
+                                clearActiveWorkout()
+                                notice = "Тренировка уже не активна."
+                                loadUserTaskHistory()
+                            } else {
+                                notice = result.message
+                                if (result.httpStatus == 401) requireFreshLogin("Сессия истекла при отмене тренировки.")
+                            }
+                        }
+                        is UserActivityApiResult.Success<*> -> Unit
+                    }
+                    activeWorkoutActionLoading = false
+                }
+            }
+        }
+    }
+
+    val finishActiveWorkout: () -> Unit = {
+        val taskId = activeWorkoutTaskId
+        val activeTaskExerciseIds = exerciseCatalog
+            .firstOrNull { it.id.equals(taskId, ignoreCase = true) }
+            ?.exerciseDetails
+            ?.map { it.exerciseId }
+            ?.toSet()
+            .orEmpty()
+        val hasCompletedExercise = activeTaskExerciseIds.isNotEmpty() &&
+            activeWorkoutProgress?.exerciseList?.any {
+                it.exerciseId in activeTaskExerciseIds && it.exerciseStatus == "COMPLETED"
+            } == true
+        if (!taskId.isNullOrBlank() && !hasCompletedExercise) {
+            notice = "Чтобы завершить тренировку, отметь хотя бы одно упражнение как выполненное."
+        } else if (taskId.isNullOrBlank()) {
+            if (!activeWorkoutTitle.isNullOrBlank()) {
+                streakDays = recordCompletedWorkout(preferences, currentAccountKey)
+            }
+            clearActiveWorkout()
+        } else {
+            val accessToken = TokenStore.getAccessToken(context)
+            val refreshToken = TokenStore.getRefreshToken(context)
+            if (accessToken.isNullOrBlank()) {
+                notice = "Для завершения тренировки необходимо войти в аккаунт."
+            } else if (!activeWorkoutActionLoading) {
+                val preferenceKey = finishTaskIdempotencyPreferenceKey(currentAccountKey, taskId)
+                val idempotencyKey = preferences.getString(preferenceKey, null)?.takeIf { it.isNotBlank() }
+                    ?: java.util.UUID.randomUUID().toString().also {
+                        preferences.edit().putString(preferenceKey, it).apply()
+                    }
+                val reward = activeWorkoutProgress?.rewardSum ?: 0
+                activeWorkoutActionLoading = true
+                coroutineScope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        UserActivityApi.finishTask(serverBaseUrl, taskId, idempotencyKey, accessToken, refreshToken)
+                    }
+                    persistActivityTokens(result, refreshToken)
+                    when (result) {
+                        is UserActivityApiResult.EmptySuccess -> {
+                            preferences.edit().remove(preferenceKey).apply()
+                            streakDays = recordCompletedWorkout(preferences, currentAccountKey)
+                            clearActiveWorkout()
+                            notice = "Тренировка завершена. Начислено $reward СпортКоинов."
+                            loadCurrentProfile()
+                            loadUserTaskHistory()
+                        }
+                        is UserActivityApiResult.Failure -> {
+                            val alreadyCompleted = result.httpStatus == 409 &&
+                                result.message.contains("уже было завершено", ignoreCase = true)
+                            if (alreadyCompleted) {
+                                preferences.edit().remove(preferenceKey).apply()
+                                streakDays = recordCompletedWorkout(preferences, currentAccountKey)
+                                clearActiveWorkout()
+                                notice = "Эта тренировка уже завершена. Обновляю баланс."
+                                loadCurrentProfile()
+                                loadUserTaskHistory()
+                            } else {
+                                if (result.httpStatus in setOf(400, 404, 409)) preferences.edit().remove(preferenceKey).apply()
+                                notice = result.message
+                                if (result.httpStatus == 409 && result.message.contains("не начата", ignoreCase = true)) {
+                                    clearActiveWorkout()
+                                    loadUserTaskHistory()
+                                }
+                                if (result.httpStatus == 401) requireFreshLogin("Сессия истекла при завершении тренировки.")
+                            }
+                        }
+                        is UserActivityApiResult.Success<*> -> Unit
+                    }
+                    activeWorkoutActionLoading = false
+                }
+            }
+        }
+    }
+
     val buyShopProduct: (ShopItem) -> Unit = { item ->
         val accessToken = TokenStore.getAccessToken(context)
         val refreshToken = TokenStore.getRefreshToken(context)
@@ -606,11 +995,13 @@ fun AuthApp() {
                             persistShopTokens(result, refreshToken)
                             preferences.edit().remove(preferenceKey).apply()
                             purchasedPromocode = result.data.promocode
+                            purchasedItemName = result.data.name.ifBlank { item.name }
+                            purchasedClaimedAt = result.data.claimedAt
                             shopMessage = null
-                            // Balance is authoritative on GET /api/users/me; refresh the profile after purchase.
-                            currentProfile = currentProfile.copy(sportCoins = (currentProfile.sportCoins - item.price).coerceAtLeast(0))
-                            persistCoinBalance(currentProfile.sportCoins)
+                            // The server may return a prior result for an idempotent retry; only GET /api/users/me
+                            // is authoritative for the current balance, so do not subtract locally here.
                             loadCurrentProfile()
+                            loadBoughtItems()
                         }
                         is ShopApiResult.Failure -> {
                             persistShopTokens(result, refreshToken)
@@ -727,6 +1118,7 @@ fun AuthApp() {
                                 val suffix = accountPreferenceSuffix(currentAccountKey)
                                 preferences.edit()
                                     .putBoolean(questionnaireCompletedPreferenceKey(currentAccountKey), true)
+                                    .putBoolean(questionnairePendingPreferenceKey(currentAccountKey), false)
                                     .putBoolean("questionnaire_completed", true)
                                     .putString("survey_${suffix}_height", height.toString())
                                     .putString("survey_${suffix}_weight", weight.toString())
@@ -744,9 +1136,22 @@ fun AuthApp() {
                                 if (!result.renewedAccessToken.isNullOrBlank()) {
                                     TokenStore.saveTokens(context, result.renewedAccessToken, result.renewedRefreshToken ?: refresh)
                                 }
-                                val details = result.fieldErrors.values.flatten().distinct().joinToString("\n")
-                                notice = if (details.isBlank()) result.message else "${result.message}\n$details"
-                                if (result.httpStatus == 401) requireFreshLogin("Сессия истекла при отправке анкеты. Войди повторно.")
+                                if (result.httpStatus == 409) {
+                                    // The survey endpoint is one-time. On a freshly installed
+                                    // device the local completion flag is absent; a 409 here
+                                    // means the server already has this user's survey.
+                                    preferences.edit()
+                                        .putBoolean(questionnaireCompletedPreferenceKey(currentAccountKey), true)
+                                        .putBoolean(questionnairePendingPreferenceKey(currentAccountKey), false)
+                                        .putBoolean("questionnaire_completed", true)
+                                        .apply()
+                                    destination = AuthDestination.MAIN_APP
+                                    notice = "Анкета уже заполнена. Продолжаем работу с приложением."
+                                } else {
+                                    val details = result.fieldErrors.values.flatten().distinct().joinToString("\n")
+                                    notice = if (details.isBlank()) result.message else "${result.message}\n$details"
+                                    if (result.httpStatus == 401) requireFreshLogin("Сессия истекла при отправке анкеты. Войди повторно.")
+                                }
                             }
                         }
                     }
@@ -877,14 +1282,18 @@ fun AuthApp() {
                             )
                             currentUserName = currentProfile.displayName
                             loadCurrentProfile()
-                            val questionnaireDone = preferences.getBoolean(
-                                questionnaireCompletedPreferenceKey(currentAccountKey), false
+                            // A login is an existing account. On a new installation there
+                            // is no local survey flag, so do not force the user through the
+                            // one-time registration questionnaire again. Only an explicit
+                            // pending marker written during registration resumes the survey.
+                            val questionnairePending = preferences.getBoolean(
+                                questionnairePendingPreferenceKey(currentAccountKey), false
                             )
-                            destination = if (questionnaireDone) {
-                                AuthDestination.MAIN_APP
-                            } else {
+                            destination = if (questionnairePending) {
                                 resetQuestionnaireAnswers()
                                 AuthDestination.QUESTION_BODY
+                            } else {
+                                AuthDestination.MAIN_APP
                             }
                             notice = null
                         }
@@ -974,10 +1383,13 @@ fun AuthApp() {
                     }
                 }
 
-                val questionnaireDone = preferences.getBoolean(
-                    questionnaireCompletedPreferenceKey(currentAccountKey), false
+                // Restore an interrupted survey only when this installation knows
+                // that registration completed but the one-time survey is still pending.
+                // No local marker means this is an existing account on this device.
+                val questionnairePending = preferences.getBoolean(
+                    questionnairePendingPreferenceKey(currentAccountKey), false
                 )
-                destination = if (questionnaireDone) AuthDestination.MAIN_APP else AuthDestination.QUESTION_BODY
+                destination = if (questionnairePending) AuthDestination.QUESTION_BODY else AuthDestination.MAIN_APP
             }
             is com.sportakus.auth.data.api.RefreshTokenApiResult.Failure -> {
                 if (refreshResult.httpStatus == 401) {
@@ -999,13 +1411,13 @@ fun AuthApp() {
                     currentAccountKey = preferences.getString("active_account_identity", "").orEmpty()
                     currentUserName = currentProfile.displayName
                     notice = "Не удалось проверить сохранённую сессию. Токены сохранены, повторная проверка будет выполнена при следующем запросе. ${refreshResult.message}"
-                    val questionnaireDone = currentAccountKey.isNotBlank() && preferences.getBoolean(
-                        questionnaireCompletedPreferenceKey(currentAccountKey), false
+                    val questionnairePending = currentAccountKey.isNotBlank() && preferences.getBoolean(
+                        questionnairePendingPreferenceKey(currentAccountKey), false
                     )
                     destination = when {
-                        questionnaireDone -> AuthDestination.MAIN_APP
-                        currentAccountKey.isNotBlank() -> AuthDestination.QUESTION_BODY
-                        else -> AuthDestination.AUTH_WELCOME
+                        currentAccountKey.isBlank() -> AuthDestination.AUTH_WELCOME
+                        questionnairePending -> AuthDestination.QUESTION_BODY
+                        else -> AuthDestination.MAIN_APP
                     }
                 }
             }
@@ -1283,16 +1695,11 @@ fun AuthApp() {
                                                         .putString(accountAliasPreferenceKey(registrationLogin), currentAccountKey)
                                                         .putString(accountAliasPreferenceKey(registrationEmail), currentAccountKey)
                                                         .putString(accountAliasPreferenceKey(registrationPhone), currentAccountKey)
+                                                        .putBoolean(questionnairePendingPreferenceKey(currentAccountKey), true)
                                                         .apply()
-                                                    val questionnaireDone = preferences.getBoolean(
-                                                        questionnaireCompletedPreferenceKey(currentAccountKey), false
-                                                    )
-                                                    destination = if (questionnaireDone) {
-                                                        AuthDestination.MAIN_APP
-                                                    } else {
-                                                        resetQuestionnaireAnswers()
-                                                        AuthDestination.QUESTION_BODY
-                                                    }
+                                                    // A newly registered account must complete its survey.
+                                                    resetQuestionnaireAnswers()
+                                                    destination = AuthDestination.QUESTION_BODY
                                                     notice = null
                                                 }
                                                 is RegisterApiResult.Failure -> {
@@ -1527,7 +1934,13 @@ fun AuthApp() {
                             onBackToAuth = { destination = AuthDestination.AUTH_WELCOME }
                         )
 
-                        AuthDestination.MAIN_APP -> MainAppScreen(
+                        AuthDestination.MAIN_APP -> {
+                            val completedTaskSessions = userWorkoutHistory.filter { it.taskStatus == "COMPLETED" }
+                            val estimatedCompletedMinutes = completedTaskSessions.sumOf { session ->
+                                serverTaskCatalog.firstOrNull { it.id.equals(session.taskId, ignoreCase = true) }
+                                    ?.estimatedDurationMinutes?.coerceAtLeast(0) ?: 0
+                            }
+                            MainAppScreen(
                             username = currentUserName,
                             profile = currentProfile,
                             profileTags = surveyTagCatalog.toList(),
@@ -1538,7 +1951,18 @@ fun AuthApp() {
                             workoutCatalogError = workoutCatalogError,
                             favoriteExerciseIds = favoriteExerciseIds,
                             startOnShop = mainReturnToShop,
-                            coinBalanceHistory = currentProfile.coinBalanceHistory.ifEmpty { coinBalanceHistory },
+                            coinBalanceHistory = coinBalanceHistory,
+                            workoutRewardEntries = workoutRewardEntries,
+                            totalCompletedWorkoutCount = maxOf(currentProfile.totalWorkouts, completedTaskSessions.size),
+                            totalCompletedWorkoutMinutes = if (currentProfile.totalMinutes > 0) currentProfile.totalMinutes else estimatedCompletedMinutes,
+                            workoutMinutesAreEstimated = currentProfile.totalMinutes <= 0 && estimatedCompletedMinutes > 0,
+                            boughtItems = boughtItems.toList(),
+                            purchaseItemName = purchasedItemName,
+                            purchaseClaimedAt = purchasedClaimedAt,
+                            activeWorkoutTask = exerciseCatalog.firstOrNull { it.id == activeWorkoutTaskId },
+                            activeWorkoutProgress = activeWorkoutProgress,
+                            activeWorkoutTaskId = activeWorkoutTaskId,
+                            activeWorkoutActionLoading = activeWorkoutActionLoading || activeWorkoutProgressLoading,
                             streakDays = streakDays,
                             shopProducts = shopProducts.toList(),
                             shopCategories = shopCategories.toList(),
@@ -1551,14 +1975,9 @@ fun AuthApp() {
                             activeWorkoutSeconds = activeWorkoutSeconds,
                             activeWorkoutPaused = activeWorkoutPaused,
                             onToggleWorkoutPause = { activeWorkoutPaused = !activeWorkoutPaused },
-                            onFinishWorkout = {
-                                if (!activeWorkoutTitle.isNullOrBlank()) {
-                                    streakDays = recordCompletedWorkout(preferences, currentAccountKey)
-                                }
-                                activeWorkoutTitle = null
-                                activeWorkoutSeconds = 0
-                                activeWorkoutPaused = false
-                            },
+                            onFinishWorkout = finishActiveWorkout,
+                            onCancelWorkout = cancelActiveWorkout,
+                            onUpdateExerciseStatus = updateActiveExerciseStatus,
                             isAdmin = jwtHasAdminRole(TokenStore.getAccessToken(context)),
                             roleLabel = jwtRoleLabel(TokenStore.getAccessToken(context)),
                             onOpenExercise = { id ->
@@ -1636,7 +2055,11 @@ fun AuthApp() {
                                 }
                             },
                             onBuyShopProduct = buyShopProduct,
-                            onDismissShopPurchase = { purchasedPromocode = null },
+                            onDismissShopPurchase = {
+                                purchasedPromocode = null
+                                purchasedItemName = null
+                                purchasedClaimedAt = null
+                            },
                             onManageShopCategories = {
                                 if (jwtHasAdminRole(TokenStore.getAccessToken(context))) {
                                     mainReturnToShop = true
@@ -1840,7 +2263,8 @@ fun AuthApp() {
                                     }
                                 }
                             }
-                        )
+                            )
+                        }
 
                         AuthDestination.WORKOUT_DETAIL -> {
                             val exercise = exerciseCatalog.firstOrNull { it.id == selectedExerciseId }
@@ -1852,12 +2276,7 @@ fun AuthApp() {
                                     isFavorite = exercise.id in favoriteExerciseIds,
                                     onToggleFavorite = { toggleFavorite(exercise.id) },
                                     onBack = { destination = AuthDestination.MAIN_APP },
-                                    onStart = {
-                                        activeWorkoutTitle = exercise.title
-                                        activeWorkoutSeconds = 0
-                                        activeWorkoutPaused = false
-                                        destination = AuthDestination.MAIN_APP
-                                    }
+                                    onStart = { startWorkout(exercise) }
                                 )
                             }
                         }
@@ -2417,6 +2836,10 @@ private fun accountPreferenceSuffix(identity: String): String {
 private fun questionnaireCompletedPreferenceKey(identity: String): String =
     "questionnaire_completed_${accountPreferenceSuffix(identity)}"
 
+/** True only between successful registration and successful/previous survey completion. */
+private fun questionnairePendingPreferenceKey(identity: String): String =
+    "questionnaire_pending_${accountPreferenceSuffix(identity)}"
+
 private fun accountAliasPreferenceKey(identifier: String): String =
     "account_identity_alias_${accountPreferenceSuffix(identifier)}"
 
@@ -2659,6 +3082,9 @@ private fun accountScopedKey(prefix: String, accountKey: String): String =
 private fun favoritesPreferenceKey(accountKey: String) = accountScopedKey("favorite_exercise_ids", accountKey)
 private fun shopPurchaseIdempotencyPreferenceKey(accountKey: String, itemId: String): String =
     "shop_purchase_idempotency_${accountPreferenceSuffix(accountKey.ifBlank { "guest" })}_${itemId.replace(Regex("[^A-Za-z0-9_-]"), "_")}"
+
+private fun finishTaskIdempotencyPreferenceKey(accountKey: String, taskId: String): String =
+    "task_finish_idempotency_${accountPreferenceSuffix(accountKey.ifBlank { "guest" })}_${taskId.replace(Regex("[^A-Za-z0-9_-]"), "_")}"
 private fun coinHistoryPreferenceKey(accountKey: String) = accountScopedKey("coin_balance_history", accountKey)
 private fun workoutStreakPreferenceKey(accountKey: String) = accountScopedKey("workout_streak_days", accountKey)
 private fun lastWorkoutDatePreferenceKey(accountKey: String) = accountScopedKey("last_workout_date", accountKey)
@@ -2669,8 +3095,6 @@ private fun readFavoriteExerciseIds(preferences: android.content.SharedPreferenc
     val array = JSONArray(preferences.getString(favoritesPreferenceKey(accountKey), "[]") ?: "[]")
     buildSet { for (index in 0 until array.length()) array.optString(index).takeIf { it.isNotBlank() }?.let(::add) }
 } catch (_: Exception) { emptySet() }
-
-private fun todayKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
 private fun readCoinBalanceHistory(preferences: android.content.SharedPreferences, accountKey: String): List<Int> = try {
     val array = JSONArray(preferences.getString(coinHistoryPreferenceKey(accountKey), "[]") ?: "[]")
@@ -2683,23 +3107,37 @@ private fun saveCoinBalanceSnapshot(
     balance: Int
 ): List<Int> {
     val key = coinHistoryPreferenceKey(accountKey)
-    val today = todayKey()
     val records = try {
         val array = JSONArray(preferences.getString(key, "[]") ?: "[]")
         buildList {
             for (index in 0 until array.length()) {
                 val item = array.optJSONObject(index) ?: continue
-                val date = item.optString("date")
-                if (date.isNotBlank()) add(date to item.optInt("balance", 0).coerceAtLeast(0))
+                val storedTimestamp = item.optLong("timestamp", 0L)
+                val legacyDate = item.optString("date")
+                val timestamp = when {
+                    storedTimestamp > 0L -> storedTimestamp
+                    legacyDate.isNotBlank() -> runCatching {
+                        SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(legacyDate)?.time
+                    }.getOrNull() ?: (index.toLong() + 1L)
+                    else -> index.toLong() + 1L
+                }
+                add(timestamp to item.optInt("balance", 0).coerceAtLeast(0))
             }
-        }.toMutableList()
+        }.sortedBy { it.first }.toMutableList()
     } catch (_: Exception) { mutableListOf() }
-    val existingIndex = records.indexOfFirst { it.first == today }
-    if (existingIndex >= 0) records[existingIndex] = today to balance.coerceAtLeast(0)
-    else records += today to balance.coerceAtLeast(0)
-    val recent = records.sortedBy { it.first }.takeLast(7)
+
+    val currentBalance = balance.coerceAtLeast(0)
+    // Record a point only when the server-reported net balance actually changes.
+    // This captures both earnings and purchases; repeated profile refreshes do not add noise.
+    if (records.lastOrNull()?.second != currentBalance) {
+        records += System.currentTimeMillis() to currentBalance
+    }
+
+    val recent = records.takeLast(30)
     val array = JSONArray().apply {
-        recent.forEach { (date, value) -> put(JSONObject().put("date", date).put("balance", value)) }
+        recent.forEach { (timestamp, value) ->
+            put(JSONObject().put("timestamp", timestamp).put("balance", value))
+        }
     }
     preferences.edit().putString(key, array.toString()).apply()
     return recent.map { it.second }

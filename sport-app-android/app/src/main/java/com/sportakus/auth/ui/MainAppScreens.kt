@@ -43,6 +43,8 @@ import com.sportakus.auth.data.api.ShopItem
 import com.sportakus.auth.data.api.ShopItemRequest
 import com.sportakus.auth.data.api.WorkoutTag
 import com.sportakus.auth.data.api.TaskExerciseDetails
+import com.sportakus.auth.data.api.TaskProgressAnswer
+import com.sportakus.auth.data.api.UserBoughtItem
 import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.LottieConstants
@@ -71,6 +73,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** UI model mapped from a server task, its exercise composition and associated tag IDs. */
+data class WorkoutRewardEntry(
+    val title: String,
+    val coins: Int,
+    val completedSessions: Int
+)
+
 data class WorkoutExercise(
     val id: String,
     val title: String,
@@ -181,6 +189,17 @@ fun MainAppScreen(
     favoriteExerciseIds: Set<String>,
     startOnShop: Boolean = false,
     coinBalanceHistory: List<Int>,
+    workoutRewardEntries: List<WorkoutRewardEntry>,
+    totalCompletedWorkoutCount: Int,
+    totalCompletedWorkoutMinutes: Int,
+    workoutMinutesAreEstimated: Boolean,
+    boughtItems: List<UserBoughtItem>,
+    purchaseItemName: String?,
+    purchaseClaimedAt: String?,
+    activeWorkoutTask: WorkoutExercise?,
+    activeWorkoutProgress: TaskProgressAnswer?,
+    activeWorkoutTaskId: String?,
+    activeWorkoutActionLoading: Boolean,
     streakDays: Int,
     shopProducts: List<ShopItem>,
     shopCategories: List<ShopCategory>,
@@ -196,6 +215,8 @@ fun MainAppScreen(
     activeWorkoutPaused: Boolean,
     onToggleWorkoutPause: () -> Unit,
     onFinishWorkout: () -> Unit,
+    onCancelWorkout: () -> Unit,
+    onUpdateExerciseStatus: (Int, String) -> Unit,
     onOpenExercise: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onOpenAdmin: () -> Unit,
@@ -218,11 +239,16 @@ fun MainAppScreen(
     var tab by rememberSaveable { mutableStateOf(if (startOnShop) MainTab.SHOP else MainTab.HOME) }
     var profileEditorOpen by rememberSaveable { mutableStateOf(false) }
     var quickStartOpen by rememberSaveable { mutableStateOf(false) }
+    var activeWorkoutScreenOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (startOnShop) onConsumeStartOnShop()
     }
     LaunchedEffect(activeWorkoutTitle) {
-        if (!activeWorkoutTitle.isNullOrBlank()) tab = MainTab.HOME
+        if (!activeWorkoutTitle.isNullOrBlank()) {
+            tab = MainTab.HOME
+        } else {
+            activeWorkoutScreenOpen = false
+        }
     }
     val context = LocalContext.current
     val searchPreferences = remember(context) {
@@ -246,11 +272,35 @@ fun MainAppScreen(
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
     ) {
-        when (tab) {
+        if (activeWorkoutScreenOpen && !activeWorkoutTitle.isNullOrBlank()) {
+            ActiveWorkoutScreen(
+                title = activeWorkoutTitle.orEmpty(),
+                elapsedSeconds = activeWorkoutSeconds,
+                paused = activeWorkoutPaused,
+                task = activeWorkoutTask,
+                progress = activeWorkoutProgress,
+                actionLoading = activeWorkoutActionLoading,
+                onBack = { activeWorkoutScreenOpen = false },
+                onTogglePause = onToggleWorkoutPause,
+                onFinish = onFinishWorkout,
+                onCancel = onCancelWorkout,
+                onUpdateExerciseStatus = onUpdateExerciseStatus
+            )
+        } else {
+            when (tab) {
             MainTab.HOME -> HomeDashboardScreen(
                 username = username,
                 profile = profile,
                 coinBalanceHistory = coinBalanceHistory,
+                workoutRewardEntries = workoutRewardEntries,
+                totalCompletedWorkoutCount = totalCompletedWorkoutCount,
+                totalCompletedWorkoutMinutes = totalCompletedWorkoutMinutes,
+                workoutMinutesAreEstimated = workoutMinutesAreEstimated,
+                activeWorkoutTask = activeWorkoutTask,
+                activeWorkoutProgress = activeWorkoutProgress,
+                activeWorkoutActionLoading = activeWorkoutActionLoading,
+                onCancelWorkout = onCancelWorkout,
+                onOpenActiveWorkout = { activeWorkoutScreenOpen = true },
                 activeWorkoutTitle = activeWorkoutTitle,
                 activeWorkoutSeconds = activeWorkoutSeconds,
                 activeWorkoutPaused = activeWorkoutPaused,
@@ -281,6 +331,9 @@ fun MainAppScreen(
                 message = shopMessage,
                 buyingItemId = buyingShopItemId,
                 purchaseCode = purchasedPromocode,
+                purchaseItemName = purchaseItemName,
+                purchaseClaimedAt = purchaseClaimedAt,
+                purchasedItems = boughtItems,
                 onDismissPurchase = onDismissShopPurchase,
                 onOpenPartners = onOpenPartners,
                 onAddPartner = onAddPartner,
@@ -330,18 +383,19 @@ fun MainAppScreen(
         }
 
         // The dock floats above scrollable content, just like the supplied design.
-        MainBottomBar(
-            selected = tab,
-            onSelect = {
-                tab = it
-                if (it == MainTab.SHOP) onOpenShop()
-            },
-            onQuickStart = { quickStartOpen = true },
-            modifier = Modifier.align(Alignment.BottomCenter)
-        )
+            MainBottomBar(
+                selected = tab,
+                onSelect = {
+                    tab = it
+                    if (it == MainTab.SHOP) onOpenShop()
+                },
+                onQuickStart = { quickStartOpen = true },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
     }
 
-    if (quickStartOpen) {
+    if (quickStartOpen && !activeWorkoutScreenOpen) {
         QuickStartWorkoutDialog(
             exercises = exercises.filter { it.published },
             onDismiss = { quickStartOpen = false },
@@ -358,6 +412,15 @@ private fun HomeDashboardScreen(
     username: String,
     profile: UserProfile,
     coinBalanceHistory: List<Int>,
+    workoutRewardEntries: List<WorkoutRewardEntry>,
+    totalCompletedWorkoutCount: Int,
+    totalCompletedWorkoutMinutes: Int,
+    workoutMinutesAreEstimated: Boolean,
+    activeWorkoutTask: WorkoutExercise?,
+    activeWorkoutProgress: TaskProgressAnswer?,
+    activeWorkoutActionLoading: Boolean,
+    onCancelWorkout: () -> Unit,
+    onOpenActiveWorkout: () -> Unit,
     activeWorkoutTitle: String?,
     activeWorkoutSeconds: Int,
     activeWorkoutPaused: Boolean,
@@ -370,14 +433,22 @@ private fun HomeDashboardScreen(
     onOpenExercise: (String) -> Unit,
     onProfile: () -> Unit
 ) {
+    var cancelWorkoutDialogOpen by remember(activeWorkoutTitle) { mutableStateOf(false) }
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 112.dp)
     ) {
         val hasActiveWorkout = !activeWorkoutTitle.isNullOrBlank()
+        val activeWorkoutDetails = activeWorkoutTask?.exerciseDetails.orEmpty()
+        val activeCompletedExerciseCount = activeWorkoutDetails.count { detail ->
+            activeWorkoutProgress?.exerciseList?.firstOrNull { it.exerciseId == detail.exerciseId }
+                ?.exerciseStatus == "COMPLETED"
+        }
+        val canFinishActiveWorkout = activeWorkoutDetails.isNotEmpty() && activeCompletedExerciseCount > 0
         Box(Modifier.fillMaxWidth()) {
             Box(
                 Modifier.fillMaxWidth()
-                    .height(if (hasActiveWorkout) 214.dp else 145.dp)
+                    .height(if (hasActiveWorkout) 266.dp else 145.dp)
                     .clip(RoundedCornerShape(bottomStart = 38.dp, bottomEnd = 38.dp))
                     .background(Color.White)
             )
@@ -397,41 +468,62 @@ private fun HomeDashboardScreen(
                     )
                 }
                 if (hasActiveWorkout) {
-                    Spacer(Modifier.height(17.dp))
+                    Spacer(Modifier.height(14.dp))
                     Surface(
-                        Modifier.fillMaxWidth(),
+                        Modifier.fillMaxWidth().clickable(onClick = onOpenActiveWorkout),
                         shape = RoundedCornerShape(18.dp),
                         color = Color(0xFF496900),
                         border = BorderStroke(1.dp, Color(0xFFD8E4B8)),
                         shadowElevation = 5.dp
                     ) {
-                        Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = onToggleWorkoutPause,
-                                modifier = Modifier.size(48.dp)
-                                    .border(3.dp, Color(0xFF00C4D9), CircleShape)
-                                    .padding(4.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF254400))
-                            ) {
-                                Icon(
-                                    if (activeWorkoutPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                                    contentDescription = if (activeWorkoutPaused) "Продолжить тренировку" else "Приостановить тренировку",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = onToggleWorkoutPause,
+                                    modifier = Modifier.size(44.dp)
+                                        .border(3.dp, Color(0xFF00C4D9), CircleShape)
+                                        .padding(4.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF254400))
+                                ) {
+                                    Icon(
+                                        if (activeWorkoutPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                                        contentDescription = if (activeWorkoutPaused) "Продолжить тренировку" else "Приостановить тренировку",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+                                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                    AppText("В процессе", 11, color = Color(0xFF00C4D9), weight = FontWeight.Medium)
+                                    AppText(activeWorkoutTitle.orEmpty(), 15, FontWeight.SemiBold, color = Color.White, maxLines = 1)
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    AppText(formatElapsedTime(activeWorkoutSeconds), 20, FontWeight.Bold, color = Color(0xFFFFD21F))
+                                    if (activeWorkoutPaused) AppText("Пауза", 10, FontWeight.Medium, color = Color.White.copy(alpha = .85f))
+                                }
                             }
-                            Column(Modifier.weight(1f).padding(start = 13.dp)) {
-                                AppText("В процессе", 12, color = Color(0xFF00C4D9), weight = FontWeight.Medium)
-                                AppText(activeWorkoutTitle.orEmpty(), 17, FontWeight.SemiBold, color = Color.White, maxLines = 1)
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                AppText(formatElapsedTime(activeWorkoutSeconds), 22, FontWeight.Bold, color = Color(0xFFFFD21F))
-                                if (activeWorkoutPaused) AppText("Пауза", 10, FontWeight.Medium, color = Color.White.copy(alpha = .85f))
-                            }
-                            Spacer(Modifier.width(5.dp))
-                            IconButton(onClick = onFinishWorkout, modifier = Modifier.size(30.dp)) {
-                                Icon(Icons.Filled.Close, contentDescription = "Завершить тренировку", tint = Color.White, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.height(6.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(
+                                    onClick = onOpenActiveWorkout,
+                                    enabled = activeWorkoutTaskIdForUi(activeWorkoutTask) && !activeWorkoutActionLoading,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    AppText("Открыть тренировку · ${activeWorkoutProgress?.exerciseList?.count { it.exerciseStatus == "COMPLETED" } ?: 0}/${activeWorkoutTask?.exerciseDetails?.size ?: 0}", 11, FontWeight.SemiBold, color = Color.White)
+                                }
+                                Spacer(Modifier.weight(1f))
+                                TextButton(
+                                    onClick = { cancelWorkoutDialogOpen = true },
+                                    enabled = !activeWorkoutActionLoading,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) { AppText("Отменить", 11, FontWeight.Medium, color = Color(0xFFFFD6CE)) }
+                                Button(
+                                    onClick = onFinishWorkout,
+                                    enabled = !activeWorkoutActionLoading && canFinishActiveWorkout,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00C4D9), contentColor = Color(0xFF173000)),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) { AppText("Завершить", 11, FontWeight.Bold, color = Color(0xFF173000)) }
                             }
                         }
                     }
@@ -440,12 +532,50 @@ private fun HomeDashboardScreen(
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
         Spacer(Modifier.height(24.dp))
-        AppText("Динамика баланса СпортКоинов", 19, FontWeight.Bold)
+        AppText("Баланс СпортКоинов", 19, FontWeight.Bold)
+        Spacer(Modifier.height(4.dp))
+        AppText(
+            "Текущий баланс: ${profile.sportCoins} · изменений баланса: ${coinBalanceHistory.size}",
+            12,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Spacer(Modifier.height(8.dp))
         if (coinBalanceHistory.isEmpty()) {
-            EmptyActivityChart("История баланса появится после получения данных о коинах с сервера.")
+            EmptyActivityChart("График появится после синхронизации баланса с сервером.")
         } else {
-            CoinBalanceLineChart(Modifier.fillMaxWidth().height(150.dp), coinBalanceHistory)
+            Surface(
+                Modifier.fillMaxWidth().height(150.dp),
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(Modifier.fillMaxSize().padding(12.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Ранее: ${coinBalanceHistory.first()}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Сейчас: ${coinBalanceHistory.last()}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    CoinBalanceLineChart(
+                        Modifier.fillMaxWidth().weight(1f),
+                        coinBalanceHistory
+                    )
+                    Text(
+                        "До 30 последних изменений фактического баланса. Начисления и покупки записываются после синхронизации с сервером.",
+                        fontSize = 9.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        AppText("Награды за тренировки", 19, FontWeight.Bold)
+        Spacer(Modifier.height(4.dp))
+        val totalEarned = workoutRewardEntries.sumOf { it.coins }
+        AppText("Всего начислено за завершённые программы: $totalEarned СпортКоинов", 12, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(8.dp))
+        if (workoutRewardEntries.isEmpty()) {
+            EmptyActivityChart("Заверши первую тренировку — её реальные награды появятся здесь.")
+        } else {
+            WorkoutRewardsBarChart(Modifier.fillMaxWidth().height(154.dp), workoutRewardEntries.take(6))
         }
         Spacer(Modifier.height(14.dp))
         Surface(
@@ -455,12 +585,20 @@ private fun HomeDashboardScreen(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Row(Modifier.padding(vertical = 14.dp, horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                StatText(profile.totalWorkouts.toString(), "тренировок")
+                StatText(totalCompletedWorkoutCount.toString(), "тренировок")
                 AppText("•", 12, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 StatText(profile.sportCoins.toString(), "СпортКоинов", Color(0xFF18B9D4))
                 AppText("•", 12, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                StatText(profile.totalMinutes.toString(), "минут")
+                StatText(totalCompletedWorkoutMinutes.toString(), "минут")
             }
+        }
+        if (workoutMinutesAreEstimated && totalCompletedWorkoutMinutes > 0) {
+            AppText(
+                "Минуты рассчитаны по плановой длительности завершённых программ.",
+                10,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 5.dp, start = 4.dp)
+            )
         }
         Spacer(Modifier.height(26.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -510,6 +648,322 @@ private fun HomeDashboardScreen(
             }
         }
         Spacer(Modifier.height(20.dp))
+        }
+    }
+
+    if (cancelWorkoutDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { cancelWorkoutDialogOpen = false },
+            title = { Text("Отменить тренировку?") },
+            text = { Text("Тренировка получит статус «Отменена», все упражнения будут отмечены как пропущенные. Награда не начисляется.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    cancelWorkoutDialogOpen = false
+                    onCancelWorkout()
+                }) { Text("Отменить тренировку", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { cancelWorkoutDialogOpen = false }) { Text("Продолжить") }
+            }
+        )
+    }
+
+}
+
+@Composable
+private fun ActiveWorkoutScreen(
+    title: String,
+    elapsedSeconds: Int,
+    paused: Boolean,
+    task: WorkoutExercise?,
+    progress: TaskProgressAnswer?,
+    actionLoading: Boolean,
+    onBack: () -> Unit,
+    onTogglePause: () -> Unit,
+    onFinish: () -> Unit,
+    onCancel: () -> Unit,
+    onUpdateExerciseStatus: (Int, String) -> Unit
+) {
+    var cancelConfirmationOpen by rememberSaveable { mutableStateOf(false) }
+    var finishConfirmationOpen by rememberSaveable { mutableStateOf(false) }
+    val details = task?.exerciseDetails.orEmpty()
+    val completedCount = details.count { detail ->
+        progress?.exerciseList?.firstOrNull { it.exerciseId == detail.exerciseId }
+            ?.exerciseStatus == "COMPLETED"
+    }
+    val totalCount = details.size
+    val completion = if (totalCount == 0) 0f else completedCount.toFloat() / totalCount
+    val reward = progress?.rewardSum ?: 0
+    val estimatedReward = details.sumOf { it.reward * it.repeats }
+    val calories = progress?.exerciseList
+        ?.filter { it.exerciseStatus == "COMPLETED" }
+        ?.sumOf { it.calories }?.toInt() ?: 0
+
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Outlined.ArrowBack, contentDescription = "Назад")
+            }
+            Column(Modifier.weight(1f)) {
+                AppText("ТЕКУЩАЯ ТРЕНИРОВКА", 10, FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                AppText(title, 18, FontWeight.Bold, maxLines = 1)
+            }
+            IconButton(
+                onClick = onTogglePause,
+                modifier = Modifier.size(44.dp).clip(CircleShape)
+                    .background(Color(0xFF496900))
+            ) {
+                Icon(
+                    if (paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                    contentDescription = if (paused) "Продолжить" else "Пауза",
+                    tint = Color.White
+                )
+            }
+        }
+
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp)
+        ) {
+            Surface(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                color = Color(0xFF496900)
+            ) {
+                Column(Modifier.padding(20.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            AppText("ВРЕМЯ ТРЕНИРОВКИ", 11, FontWeight.SemiBold, color = Color.White.copy(alpha = .8f))
+                            AppText(formatElapsedTime(elapsedSeconds), 38, FontWeight.Bold, color = Color(0xFFFFD21F))
+                            AppText(if (paused) "Тренировка на паузе" else "Тренировка выполняется", 12, color = Color.White)
+                        }
+                        Box(
+                            Modifier.size(62.dp).clip(CircleShape)
+                                .background(Color.White.copy(alpha = .12f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Filled.DirectionsRun, null, tint = Color.White, modifier = Modifier.size(34.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        AppText("Выполнено упражнений", 12, color = Color.White.copy(alpha = .85f))
+                        AppText(if (totalCount > 0) "$completedCount из $totalCount" else "—", 13, FontWeight.Bold, color = Color.White)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(
+                        progress = completion,
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(20.dp)),
+                        color = Color(0xFF00C4D9),
+                        trackColor = Color.White.copy(alpha = .22f)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    Modifier.weight(1f),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        AppText("Награда сейчас", 11, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        AppText("✦ $reward", 23, FontWeight.Bold, color = Color(0xFF00AFC6))
+                        AppText("из $estimatedReward коинов", 10, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Surface(
+                    Modifier.weight(1f),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        AppText("Сожжено калорий", 11, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        AppText("$calories", 23, FontWeight.Bold)
+                        AppText("по выполненным упражнениям", 10, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+
+            task?.description?.takeIf { it.isNotBlank() }?.let { description ->
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .55f)
+                ) {
+                    AppText(description, 12, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(14.dp))
+                }
+            }
+
+            Spacer(Modifier.height(22.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                AppText("Упражнения", 19, FontWeight.Bold, modifier = Modifier.weight(1f))
+                if (actionLoading) {
+                    CircularProgressIndicator(Modifier.size(19.dp), strokeWidth = 2.dp)
+                } else {
+                    AppText("$completedCount/$totalCount", 13, FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+
+            if (details.isEmpty()) {
+                EmptyCatalogPlaceholder(
+                    "Список упражнений пока не загружен. Проверь подключение к серверу или вернись позже."
+                )
+            } else {
+                details.forEach { detail ->
+                    val record = progress?.exerciseList?.firstOrNull { it.exerciseId == detail.exerciseId }
+                    val status = record?.exerciseStatus ?: "PENDING"
+                    Surface(
+                        Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(Modifier.padding(13.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                ExerciseAnimationImage(
+                                    detail.animation,
+                                    Modifier.size(width = 104.dp, height = 88.dp).clip(RoundedCornerShape(12.dp))
+                                )
+                                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                    AppText(detail.name, 14, FontWeight.SemiBold, maxLines = 2)
+                                    AppText("Повторений: ${detail.repeats}", 11, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    AppText("${detail.reward * detail.repeats} ✦ · ${(detail.defaultCalories * detail.repeats).toInt()} ккал", 11, FontWeight.Medium, color = Color(0xFF00AFC6))
+                                }
+                            }
+                            if (detail.description.isNotBlank()) {
+                                Spacer(Modifier.height(8.dp))
+                                AppText(detail.description, 12, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Spacer(Modifier.height(11.dp))
+                            Text("Статус упражнения", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(7.dp))
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                SmallChoiceChip("Ожидает", status == "PENDING") {
+                                    if (!actionLoading) onUpdateExerciseStatus(detail.exerciseId, "PENDING")
+                                }
+                                SmallChoiceChip("Выполнено", status == "COMPLETED") {
+                                    if (!actionLoading) onUpdateExerciseStatus(detail.exerciseId, "COMPLETED")
+                                }
+                                SmallChoiceChip("Пропустить", status == "SKIPPED") {
+                                    if (!actionLoading) onUpdateExerciseStatus(detail.exerciseId, "SKIPPED")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+
+        Surface(
+            Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 10.dp
+        ) {
+            Row(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { cancelConfirmationOpen = true },
+                    enabled = !actionLoading,
+                    modifier = Modifier.weight(1f).height(52.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("Отменить") }
+                Button(
+                    onClick = { finishConfirmationOpen = true },
+                    enabled = !actionLoading && details.isNotEmpty() && completedCount > 0,
+                    modifier = Modifier.weight(1.35f).height(52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00C4D9), contentColor = Color(0xFF173000)),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    if (actionLoading) CircularProgressIndicator(Modifier.size(18.dp), color = Color(0xFF173000), strokeWidth = 2.dp)
+                    else Text("Завершить · ✦ $reward", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    if (cancelConfirmationOpen) {
+        AlertDialog(
+            onDismissRequest = { cancelConfirmationOpen = false },
+            title = { Text("Отменить тренировку?") },
+            text = { Text("Прогресс будет сохранён как пропущенный, а награда за тренировку не начисляется.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    cancelConfirmationOpen = false
+                    onCancel()
+                }) { Text("Отменить тренировку", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { cancelConfirmationOpen = false }) { Text("Продолжить") } }
+        )
+    }
+    if (finishConfirmationOpen) {
+        AlertDialog(
+            onDismissRequest = { finishConfirmationOpen = false },
+            title = { Text("Завершить тренировку?") },
+            text = { Text("На баланс будет начислено $reward СпортКоинов. После подтверждения изменить прогресс уже не получится.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    finishConfirmationOpen = false
+                    onFinish()
+                }) { Text("Завершить и получить коины") }
+            },
+            dismissButton = { TextButton(onClick = { finishConfirmationOpen = false }) { Text("Вернуться") } }
+        )
+    }
+}
+
+private fun activeWorkoutTaskIdForUi(task: WorkoutExercise?): Boolean =
+    task != null && task.exerciseDetails.isNotEmpty()
+
+@Composable
+private fun WorkoutRewardsBarChart(modifier: Modifier = Modifier, entries: List<WorkoutRewardEntry>) {
+    val maxValue = entries.maxOfOrNull { it.coins }?.coerceAtLeast(1) ?: 1
+    Row(
+        modifier = modifier.horizontalScroll(rememberScrollState()).padding(vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        entries.forEach { entry ->
+            Column(
+                Modifier.width(78.dp).fillMaxHeight(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Bottom
+            ) {
+                Text("${entry.coins}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    Modifier.width(34.dp)
+                        .height((72f * entry.coins.toFloat() / maxValue.toFloat()).coerceAtLeast(5f).dp)
+                        .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                        .background(Color(0xFF00BBD4))
+                )
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    entry.title,
+                    fontSize = 9.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text("${entry.completedSessions} раз", fontSize = 8.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
