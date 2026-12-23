@@ -1827,21 +1827,35 @@ namespace sport_app_server
                 await db.SaveChangesAsync();
                 return Results.Ok();
             }).RequireAuthorization();
-            //app.MapPost("/api/tasks/{taskId:Guid}/cancel", async (Guid taskId, ClaimsPrincipal user, sportappContext db) =>
-            //{
-            //    var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-            //    Guid userGuid;
-            //    if (userId == null || !Guid.TryParse(userId, out userGuid))
-            //        return Results.InternalServerError();
-            //    User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
-            //    if (currentUser == null)
-            //        return Results.InternalServerError();
-            //    var task = await db.Tasks.Where(t => t.Id == taskId).FirstOrDefaultAsync();
-            //    if (task == null)
-            //        return Results.NotFound();
-            //    UserTask? userTask = db.UserTasks.Where(ut => ut.UserId == currentUser.Id && ut.TaskId == task.Id && ut.Status == "IN_PROGRESS").Include().FirstOrDefault();
-            //    if (userTask == null)
-            //        return Results.NotFound();
+            app.MapPost("/api/tasks/{taskId:Guid}/cancel", async (Guid taskId, ClaimsPrincipal user, sportappContext db) =>
+            {
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+                if (currentUser == null)
+                    return Results.InternalServerError();
+                var task = await db.Tasks.Where(t => t.Id == taskId).FirstOrDefaultAsync();
+                if (task == null)
+                    return Results.NotFound();
+                UserTask? userTask = db.UserTasks.Where(ut => ut.UserId == currentUser.Id && ut.TaskId == task.Id && ut.Status == "IN_PROGRESS").Include(ut => ut.ExerciseJournals).FirstOrDefault();
+                if (userTask == null)
+                    return Results.Conflict(new { error = "Тренировка не начата" });
+
+                userTask.Status = "CANCELLED";
+                userTask.EndedAt = DateTime.UtcNow;
+
+                foreach (var exerciseJournal in userTask.ExerciseJournals)
+                {
+                    exerciseJournal.Status = "SKIPPED";
+                }    
+                await db.SaveChangesAsync();
+                return Results.Ok();
+            }).RequireAuthorization();
+                await db.SaveChangesAsync();
+                return Results.Ok();
+            }).RequireAuthorization();
 
             //    userTask.Status = "CANCELLED";
             //    userTask.EndedAt = DateTime.UtcNow;
