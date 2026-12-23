@@ -44,6 +44,9 @@ namespace sport_app_server
     public record BuyAnswer(string Promocode);
     public record ExerciseProgress(int ExerciseId, string ExersiceStatus);
     public record ProgressRecord(List<ExerciseProgress> ExerciseList);
+    public record ExerciseProgressAnswer(int ExerciseId, string ExersiceStatus, float Calories);
+    public record ProgressAnswer(List<ExerciseProgressAnswer> ExerciseList, int RewardSum);
+    public record FinishRequest(string IdempotencyKey);
     public class Program
     {
         
@@ -1938,15 +1941,51 @@ namespace sport_app_server
                 listProgress = userTask.ExerciseJournals.Select(ej => new ExerciseProgressAnswer(ej.ExerciseId, ej.Status, ej.Calories)).ToList();
                 return Results.Ok(new ProgressAnswer(listProgress, userTask.RewardSum));
             }).RequireAuthorization();
+            app.MapGet("/api/tasks/{taskId:Guid}/finish", async (Guid taskId, FinishRequest request, ClaimsPrincipal user, sportappContext db) =>
+            {
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+                if (currentUser == null)
+                    return Results.InternalServerError();
+                var task = await db.Tasks.Where(t => t.Id == taskId).FirstOrDefaultAsync();
+                if (task == null)
+                    return Results.NotFound();
+                UserTask? userTask = db.UserTasks.Where(ut => ut.UserId == currentUser.Id && ut.TaskId == task.Id && ut.Status == "IN_PROGRESS").Include(ut => ut.ExerciseJournals).FirstOrDefault();
+                if (userTask == null)
+                    return Results.Conflict(new { error = "Тренировка не начата" });
+                var errors = new Dictionary<string, string[]>();
+                if (string.IsNullOrEmpty(request.IdempotencyKey))
+                    errors["IdempotencyKey"] = new[] { "Ключ транзации обязателен" };
+                else if (request.IdempotencyKey.Length > 255)
+                    errors["IdempotencyKey"] = new[] { "Ключ транзации должен быть не длиннее 255 символов" };
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
 
-            //    userTask.Status = "CANCELLED";
-            //    userTask.EndedAt = DateTime.UtcNow;
+                Transaction? oldTransaction = db.Transactions.Where(t => t.UserId == currentUser.Id && t.IdempotencyKey == request.IdempotencyKey).Include(t => t.BoughtItem).FirstOrDefault();
+                if (oldTransaction != null)
+                {
+                    return Results.Conflict(new { error = "Задание уже было завершено" });
+                }
 
-            //    foreach (var exercise in task.ExerciseInTasks)
+                userTask.Status = "COMPLETED";
+                userTask.EndedAt = DateTime.UtcNow;
+                currentUser.Balance += userTask.RewardSum;
 
-            //    await db.SaveChangesAsync();
-            //    return Results.Ok();
-            //}).RequireAuthorization();
+                Transaction transaction = new Transaction();
+                transaction.UserId = currentUser.Id;
+                transaction.Amount = userTask.RewardSum;
+                transaction.TransactionType = "TASK_REWARD";
+                transaction.EndedUserTaskId = userTask.Id;
+                transaction.IdempotencyKey = request.IdempotencyKey;
+                db.Transactions.Add(transaction);
+
+                await db.SaveChangesAsync();
+
+                return Results.Ok();
+            }).RequireAuthorization();
             app.Run();
         }
         
