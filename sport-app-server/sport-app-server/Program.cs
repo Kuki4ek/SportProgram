@@ -41,7 +41,7 @@ namespace sport_app_server
     public record PromocodeRequest(Guid? ItemId, string Code, string Status);
     public record PromocodeAnswer(Guid Id, Guid ItemId, string Code, string Status, Guid? ClaimedByUserId, DateTime? ClaimedAt);
     public record BuyRequest(string IdempotencyKey);
-    public record BuyAnswer(string Promocode);
+    public record BuyAnswer(string Name, string Promocode, DateTime? ClaimedAt);
     public record ExerciseProgress(int ExerciseId, string ExersiceStatus);
     public record ProgressRecord(List<ExerciseProgress> ExerciseList);
     public record ExerciseProgressAnswer(int ExerciseId, string ExersiceStatus, float Calories);
@@ -1772,7 +1772,7 @@ namespace sport_app_server
                         .OrderByDescending(p => p.ClaimedAt)
                         .FirstOrDefaultAsync();
                     if (oldPromocode != null)
-                        return Results.Ok(new BuyAnswer(oldPromocode.Code));
+                        return Results.Ok(new BuyAnswer(oldItem.Name, oldPromocode.Code, oldPromocode.ClaimedAt));
                     else
                         return Results.InternalServerError();
                 }
@@ -1795,7 +1795,7 @@ namespace sport_app_server
                     db.Transactions.Add(transaction);
                 }
                 await db.SaveChangesAsync();
-                return Results.Ok(new BuyAnswer(promocode.Code));
+                return Results.Ok(new BuyAnswer(item.Name, promocode.Code, promocode.ClaimedAt));
             }).RequireAuthorization();
             app.MapPost("/api/tasks/{taskId:Guid}/start", async (Guid taskId, ClaimsPrincipal user, sportappContext db) => //-----------------------------
             {
@@ -2006,6 +2006,21 @@ namespace sport_app_server
                 }
 
                 return Results.Ok(taskProgressAnswers);
+            }).RequireAuthorization();
+            app.MapGet("/api/users/me/items", async (ClaimsPrincipal user, sportappContext db) =>
+            {
+                var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                Guid userGuid;
+                if (userId == null || !Guid.TryParse(userId, out userGuid))
+                    return Results.InternalServerError();
+                User? currentUser = await db.Users.Include(u => u.Promocodes).ThenInclude(p => p.Item).FirstOrDefaultAsync(user_ => user_.Id == userGuid);
+                if (currentUser == null)
+                    return Results.InternalServerError();
+                
+                List<BuyAnswer> buyAnswers = new List<BuyAnswer>();
+                buyAnswers = currentUser.Promocodes.Select(p => new BuyAnswer(p.Item.Name, p.Code, p.ClaimedAt)).ToList();
+
+                return Results.Ok(buyAnswers);
             }).RequireAuthorization();
             app.Run();
         }
