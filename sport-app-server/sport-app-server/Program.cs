@@ -1911,14 +1911,12 @@ namespace sport_app_server
                         userTask.RewardSum -= exerciseJournal.Status == "COMPLETED" ? exerciseJournal.Exercise.Reward * repeats : 0;
                         exerciseJournal.Calories -= exerciseJournal.Status == "COMPLETED" ? exerciseJournal.Exercise.DefaultCalories * repeats : 0;
                         exerciseJournal.Status = exerciseStatus.ExersiceStatus;
-                        exerciseJournal.Calories -= exerciseJournal.Exercise.DefaultCalories * repeats;
                     }
                     else if (exerciseStatus.ExersiceStatus == "COMPLETED")
                     {
                         userTask.RewardSum += exerciseJournal.Status != "COMPLETED" ? exerciseJournal.Exercise.Reward * repeats : 0;
                         exerciseJournal.Calories += exerciseJournal.Status != "COMPLETED" ? exerciseJournal.Exercise.DefaultCalories * repeats : 0;
                         exerciseJournal.Status = exerciseStatus.ExersiceStatus;
-                        exerciseJournal.Calories += exerciseJournal.Exercise.DefaultCalories * repeats;
                     }
                 }
                 await db.SaveChangesAsync();
