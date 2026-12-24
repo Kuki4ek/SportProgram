@@ -1436,7 +1436,7 @@ object AuthApi {
         require(exercise.reward > 0) { "Награда должна быть целым числом больше нуля." }
         val payload = JSONObject().apply {
             put("name", exercise.name.trim())
-            put("descriprion", exercise.description.trim())
+            put("description", exercise.description.trim())
             put("Animation", exercise.animation.trim())
             put("DefaultCalories", exercise.defaultCalories)
             put("Reward", exercise.reward)
